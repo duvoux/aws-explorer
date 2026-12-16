@@ -1,0 +1,19 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import AwsExplorer from '../../components/AwsExplorer.astro';
+---
+
+<Layout lang="en" title="AWS account" description="Manage your AWS account from the browser: inventory of every resource, links between them, the whole API, live CloudWatch Logs, CloudTrail, SSM shell in your instances and confirmed changes, through a small local bridge.">
+  <main data-explorer class="p-4 w-full">
+    <div class="flex justify-between items-center mb-6">
+      <a href="/" class="text-terminal-green hover:text-terminal-blue text-sm">← index</a>
+      <div class="flex gap-2">
+          <a href="/aws" class="text-xs border border-terminal-yellow/50 text-terminal-yellow hover:bg-terminal-yellow/10 px-3 py-1 rounded">Français</a>
+          <a href="/es/aws" class="text-xs border border-terminal-yellow/50 text-terminal-yellow hover:bg-terminal-yellow/10 px-3 py-1 rounded">Español</a>
+      </div>
+    </div>
+    <h1 class="text-3xl text-terminal-green font-bold mb-2">☁️ AWS account</h1>
+    <p class="text-terminal-dim text-sm mb-6">Your AWS account, seen and driven from this page: an exhaustive inventory (about 90 resource types, from VPCs to ECS services, plus every tagged resource of any service), region by region or all at once, with their state; for each resource, everything it is linked to (interface ↔ subnet ↔ route table ↔ VPC, instance ↔ volumes, security groups, IAM profile, target groups, ECS service ↔ tasks ↔ interfaces, Lambda ↔ VPC and event sources, load balancer ↔ listeners ↔ target groups ↔ targets…), as a clickable list and a graph; every operation of the API of the 400 AWS services, with a form, the result as a table and the AWS CLI equivalent; CloudWatch Logs (search, live tail, Logs Insights); CloudTrail (who did what, on which resource); a shell in your instances through SSM Session Manager, and Run Command; a sphere and a 3D view of the resources; and several accounts at once (several profiles, or the accounts of your AWS Organization read-only through an assumed role), with the organization tree; an identity view: who can do what (users, roles and who can assume them, groups, policies, Identity Center, OIDC/SAML/Cognito providers), alerts (root, MFA, old keys, external access, *:* rights) and a policy simulator. Read-only by default; with --write, changes (start, stop, resize, enable…), each one confirmed; with --delete, deletions, by typing the resource’s name again. Through a small local bridge: your credentials stay on your machine and your browser talks to AWS without going through this site.</p>
+    <AwsExplorer lang="en" />
+  </main>
+</Layout>

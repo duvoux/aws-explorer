@@ -1,0 +1,188 @@
+---
+// /aws/securite: the security model of the /aws explorer and its local bridge, in the three site languages.
+// The bridge's SHA-256 is computed at build time from the very file the site serves.
+import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+
+interface Props {
+  lang: 'fr' | 'en' | 'es';
+}
+const { lang } = Astro.props;
+
+const bridge = readFileSync('public/aws/aws-bridge.py');
+const sha = createHash('sha256').update(bridge).digest('hex');
+const kib = Math.round(bridge.length / 1024);
+const lines = bridge.toString('utf8').split('\n').length;
+// Public repository: shown once it exists (empty = not published yet)
+const REPO = 'https://github.com/duvoux/aws-explorer';
+const page = lang === 'fr' ? '/aws' : `/${lang}/aws`;
+
+type Row = [string, string];
+type Block = { h: string; p?: string[]; rows?: Row[]; list?: string[] };
+const C: Record<Props['lang'], { title: string; intro: string; back: string; demo: string; check: string; repo: string; noRepo: string; blocks: Block[] }> = {
+  fr: {
+    title: 'Sécurité de /aws',
+    intro: 'La page tourne dans votre navigateur ; le pont tourne sur votre machine, avec vos identifiants AWS et vos droits. Voici ce que chacun peut faire, ce qu’il refuse et à quoi vous faites confiance en l’utilisant.',
+    back: '← retour à l’explorateur',
+    demo: 'essayer la démo sans compte AWS',
+    check: 'Vérifier que le pont téléchargé est bien celui-ci :',
+    repo: 'Code source (page et pont, licence MIT) :',
+    noRepo: 'Le dépôt public du code (page et pont) est en préparation.',
+    blocks: [
+      { h: 'Qui parle à qui', p: ['Navigateur → pont sur 127.0.0.1 (HTTP, avec un jeton) → API AWS avec boto3 (votre profil, votre session SSO ou votre rôle).', 'Rien ne passe par duvoux.net : le site ne sert que des fichiers statiques (HTML, JS, CSS et le script du pont). Il ne reçoit jamais les données de votre compte, ni vos identifiants, ni le jeton du pont. Vos clés ne quittent jamais le pont : la page reçoit des réponses de l’API, jamais des clés.'] },
+      { h: 'Les gardes du pont', rows: [
+        ['Boucle locale seulement', 'Il écoute sur 127.0.0.1 et ne répond qu’aux en-têtes Host 127.0.0.1 ou localhost, ce qui bloque le DNS rebinding.'],
+        ['Une seule page', 'CORS limité à https://duvoux.net et aux --origin que vous ajoutez ; --no-default-origin retire duvoux.net. Toute autre origine reçoit un 403.'],
+        ['Jeton', 'Un jeton aléatoire est affiché au démarrage et vérifié à chaque requête, en temps constant. Le lien le porte dans le fragment d’URL (#…), que le navigateur n’envoie jamais à un serveur. La page le garde dans le sessionStorage de l’onglet, puis le retire de la barre d’adresse.'],
+        ['Lecture seule par défaut', 'Seules les opérations List*, Describe*, Get*, BatchGet*, Lookup*, Search* et Filter* passent, plus les requêtes Logs Insights et le Live Tail des journaux CloudWatch.'],
+        ['Lectures refusées', 'Même en lecture, le pont refuse ce qui donne un secret ou un accès (GetSecretValue, jetons, identifiants temporaires, mots de passe, clés SSH, liens signés), ce qui lit le contenu de vos données plutôt que leur configuration (objets S3, éléments DynamoDB, enregistrements Kinesis, résultats Athena et Redshift, courriers, blocs EBS…) et les quelques opérations nommées comme des lectures qui modifient quelque chose. Les journaux CloudWatch sont l’exception : ils sont lus.'],
+        ['Valeurs masquées', 'Les secrets présents dans les réponses (clés, jetons de session, mots de passe, clés d’API et de flux, liens signés…) sont remplacés par <redacted>, ainsi que les valeurs des variables d’environnement (Lambda, ECS, Batch, CodeBuild, Amplify, App Runner, SageMaker) sauf avec --show-env. Les paramètres qui feraient renvoyer un secret sont forcés (ssm WithDecryption=false, apigateway includeValue=false, glue HidePassword=true).'],
+        ['--write', 'Ajoute les opérations qui modifient (démarrer, arrêter, mettre à l’échelle, mettre à jour, créer…), un appel à la fois, chacun confirmé dans la page et affiché dans le terminal du pont. Jamais celles qui suppriment.'],
+        ['--delete', 'Ajoute les suppressions (Delete*, Terminate*, Detach*, Revoke*…), chacune confirmée dans la page en retapant le nom de la ressource et envoyée avec le nom de l’opération : un appel sans lui est refusé.'],
+        ['Jamais', 'Quelles que soient les options : rien qui touche à votre piste d’audit (CloudTrail, AWS Config, GuardDuty, Security Hub), fermer ou quitter l’organisation, créer une clé d’accès ou un mot de passe, ouvrir une session SSM ou ECS Exec dont le jeton atteindrait la page.'],
+        ['--ssm', 'Ajoute un shell dans vos instances (Session Manager, relayé par le pont : le jeton de session ne quitte pas le pont) et SSM Run Command. C’est root sur l’instance, d’où une option à part.'],
+      ] },
+      { h: 'À quoi vous faites confiance', list: [
+        'À vos identifiants AWS : le pont ne peut jamais faire plus qu’eux. Un profil dédié en lecture seule ajoute une seconde barrière. La politique gérée ViewOnlyAccess, complétée par SecurityAudit, suffit pour l’inventaire, la vue 3D, les alertes et l’identité sans donner accès au contenu de vos données. ReadOnlyAccess va plus loin (elle permet par exemple de lire les objets S3, ce que le pont refuse de toute façon). Si les journaux ne doivent pas être lus, retirez logs:GetLogEvents, logs:FilterLogEvents, logs:StartQuery et logs:StartLiveTail.',
+        'Plusieurs comptes (--profile répété ou --all-profiles) : la page peut passer d’un compte proposé à l’autre. Avec --assume-role, elle peut aussi ouvrir les autres comptes de votre organisation par sts:AssumeRole ; ces comptes restent en lecture seule, quelles que soient --write, --delete et --ssm.',
+        'À la page que vous ouvrez : une page dont le pont accepte l’origine peut utiliser le pont, dans les limites des options données. Les pages de /aws sont des fichiers statiques sur S3 derrière CloudFront : aucun code côté serveur ne les génère, aucune base de données ni interface ne permet de les modifier, il n’y a donc pas d’application à pirater. Modifier la page demanderait un accès en écriture au compte AWS qui l’héberge, ou une dépendance npm piégée au moment du build. C’est peu probable, mais pas impossible : une page modifiée pourrait alors lire ce que votre pont expose (et modifier, supprimer ou ouvrir un shell avec --write, --delete ou --ssm). Pour écarter ce risque complètement, construisez la page depuis le dépôt public et lancez le pont avec --no-default-origin --origin http://localhost:4321.',
+        'Au script du pont : un seul fichier lisible, bibliothèque standard Python plus boto3. Comparez son empreinte ci-dessous.',
+      ] },
+      { h: 'Ce qui coûte', list: [
+        'L’inventaire n’utilise que des appels List et Describe, gratuits.',
+        'Certains appels sont facturés par AWS : Cost Explorer, les requêtes Logs Insights (au volume lu), le Live Tail (à la minute). La page ne les fait que quand vous les demandez.',
+      ] },
+      { h: 'Appels vers l’extérieur', list: [
+        'Le pont n’appelle que les points d’accès AWS (ou celui donné par --endpoint-url, pour LocalStack par exemple). Le shell SSM passe par une WebSocket vers ssmmessages, chez AWS.',
+        'Dans le navigateur, la Content-Security-Policy de /aws n’autorise les connexions que vers le site lui-même et la boucle locale (127.0.0.1, localhost).',
+      ] },
+      { h: 'Ce que voit duvoux.net', list: [
+        'Les journaux d’accès CloudFront habituels : adresse IP, navigateur et chemins chargés (jamais le #fragment). Ils alimentent une page privée de statistiques.',
+        'Aucun script d’analyse, aucun cookie, aucun traceur sur /aws. Le site charge la police JetBrains Mono depuis Google Fonts.',
+      ] },
+      { h: 'Signaler un problème', p: ['Écrivez à contact@duvoux.net, ou ouvrez une issue sur le dépôt public.'] },
+    ],
+  },
+  en: {
+    title: '/aws security',
+    intro: 'The page runs in your browser. The bridge runs on your machine with your AWS credentials and your rights. Here is what each one can do, what it refuses, and what you trust when you use it.',
+    back: '← back to the explorer',
+    demo: 'try the demo, no AWS account needed',
+    check: 'Check that the bridge you downloaded is this one:',
+    repo: 'Source code (page and bridge, MIT license):',
+    noRepo: 'The public repository for the code (page and bridge) is being prepared.',
+    blocks: [
+      { h: 'Who talks to whom', p: ['Browser → bridge on 127.0.0.1 (HTTP, with a token) → AWS API through boto3 (your profile, your SSO session or your role).', 'Nothing goes through duvoux.net. The site serves static files only (HTML, JS, CSS and the bridge script). It never receives your account\'s data, your credentials or the bridge token. Your keys never leave the bridge: the page gets API answers, never keys.'] },
+      { h: 'The bridge\'s guards', rows: [
+        ['Loopback only', 'It listens on 127.0.0.1 and answers only Host 127.0.0.1 or localhost. That blocks DNS rebinding.'],
+        ['One page', 'CORS answers only https://duvoux.net, plus each --origin you add. --no-default-origin drops duvoux.net. Any other origin gets a 403.'],
+        ['Token', 'A random token is printed at start and checked on every request, in constant time. The link carries it in the URL fragment (#…), which browsers never send to a server. The page keeps it in the tab\'s sessionStorage, then removes it from the address bar.'],
+        ['Read-only by default', 'Only List*, Describe*, Get*, BatchGet*, Lookup*, Search* and Filter* operations pass, plus CloudWatch Logs Insights queries and Live Tail.'],
+        ['Refused reads', 'Even among reads, the bridge refuses what hands out a secret or access (GetSecretValue, tokens, temporary credentials, passwords, SSH keys, signed links), what reads the content of your data rather than its configuration (S3 objects, DynamoDB items, Kinesis records, Athena and Redshift results, mail, EBS blocks…), and the few operations named like reads that change something. CloudWatch logs are the exception: they are read.'],
+        ['Masked values', 'Secrets found in answers (keys, session tokens, passwords, API and stream keys, signed links…) are replaced by <redacted>, and so are environment variable values (Lambda, ECS, Batch, CodeBuild, Amplify, App Runner, SageMaker) unless --show-env. Parameters that would make an answer carry a secret are forced (ssm WithDecryption=false, apigateway includeValue=false, glue HidePassword=true).'],
+        ['--write', 'Adds the operations that change something (start, stop, scale, update, create…), one call at a time, each confirmed in the page and printed in the bridge\'s terminal. Never those that delete.'],
+        ['--delete', 'Adds deletions (Delete*, Terminate*, Detach*, Revoke*…). Each is confirmed in the page by typing the resource\'s name again, and sent with the operation\'s name: a call without it is refused.'],
+        ['Never', 'Whatever the flags: nothing that touches your audit trail (CloudTrail, AWS Config, GuardDuty, Security Hub), closing or leaving the organization, creating an access key or a password, or opening an SSM or ECS Exec session whose token would reach the page.'],
+        ['--ssm', 'Adds a shell in your instances (Session Manager, relayed by the bridge: the session token stays in the bridge) and SSM Run Command. That is root on the instance, hence a flag of its own.'],
+      ] },
+      { h: 'What you trust', list: [
+        'Your AWS credentials. The bridge can never do more than they allow. A dedicated read-only profile adds a second barrier. The ViewOnlyAccess managed policy, plus SecurityAudit, is enough for the inventory, the 3D view, the alerts and the identity view, without access to the content of your data. ReadOnlyAccess goes further (it allows reading S3 objects, for instance, which the bridge refuses anyway). If logs must not be read, remove logs:GetLogEvents, logs:FilterLogEvents, logs:StartQuery and logs:StartLiveTail.',
+        'Several accounts (--profile repeated, or --all-profiles): the page can switch between the accounts offered. With --assume-role it can also open the other accounts of your organization through sts:AssumeRole. Those accounts stay read-only, whatever --write, --delete and --ssm say.',
+        'The page you open. A page whose origin the bridge accepts can use the bridge, within the flags you gave it. The /aws pages are static files on S3 behind CloudFront: no server-side code generates them, and no database or interface can change them, so there is no application to break into. Changing the page would take write access to the AWS account that hosts it, or a malicious npm dependency at build time. That is unlikely, but not impossible, and a modified page could then read what your bridge exposes, and change, delete or open shells with --write, --delete or --ssm. To remove that risk entirely, build the page from the public repository and run the bridge with --no-default-origin --origin http://localhost:4321.',
+        'The bridge script. It is one readable file, using the Python standard library plus boto3. Compare its fingerprint below.',
+      ] },
+      { h: 'What costs money', list: [
+        'The inventory uses only List and Describe calls, which are free.',
+        'Some calls are billed by AWS: Cost Explorer, Logs Insights queries (by volume scanned), Live Tail (by the minute). The page makes them only when you ask.',
+      ] },
+      { h: 'Outbound calls', list: [
+        'The bridge calls only AWS endpoints (or the one given with --endpoint-url, for LocalStack for instance). The SSM shell uses a WebSocket to ssmmessages, at AWS.',
+        'In the browser, the Content-Security-Policy of /aws allows connections only to the site itself and the loopback (127.0.0.1, localhost).',
+      ] },
+      { h: 'What duvoux.net sees', list: [
+        'The usual CloudFront access logs: IP address, browser and the paths loaded (never the #fragment). They feed a private statistics page.',
+        'No analytics script, no cookie and no tracker on /aws. The site loads the JetBrains Mono font from Google Fonts.',
+      ] },
+      { h: 'Reporting a problem', p: ['Write to contact@duvoux.net, or open an issue on the public repository.'] },
+    ],
+  },
+  es: {
+    title: 'Seguridad de /aws',
+    intro: 'La página se ejecuta en su navegador; el puente, en su máquina, con sus credenciales de AWS y sus permisos. Esto es lo que cada uno puede hacer, lo que rechaza y en qué confía usted al usarlo.',
+    back: '← volver al explorador',
+    demo: 'probar la demo sin cuenta de AWS',
+    check: 'Comprobar que el puente descargado es este:',
+    repo: 'Código fuente (página y puente, licencia MIT):',
+    noRepo: 'El repositorio público del código (página y puente) está en preparación.',
+    blocks: [
+      { h: 'Quién habla con quién', p: ['Navegador → puente en 127.0.0.1 (HTTP, con un token) → API de AWS con boto3 (su perfil, su sesión SSO o su rol).', 'Nada pasa por duvoux.net: el sitio solo sirve archivos estáticos (HTML, JS, CSS y el script del puente). Nunca recibe los datos de su cuenta, ni sus credenciales, ni el token del puente. Sus claves nunca salen del puente: la página recibe respuestas de la API, nunca claves.'] },
+      { h: 'Las protecciones del puente', rows: [
+        ['Solo bucle local', 'Escucha en 127.0.0.1 y solo responde a los encabezados Host 127.0.0.1 o localhost, lo que bloquea el DNS rebinding.'],
+        ['Una sola página', 'CORS limitado a https://duvoux.net y a los --origin que añada; --no-default-origin quita duvoux.net. Cualquier otro origen recibe un 403.'],
+        ['Token', 'Un token aleatorio se muestra al arrancar y se comprueba en cada petición, en tiempo constante. El enlace lo lleva en el fragmento de la URL (#…), que el navegador nunca envía a un servidor. La página lo guarda en el sessionStorage de la pestaña y luego lo quita de la barra de direcciones.'],
+        ['Solo lectura por defecto', 'Solo pasan las operaciones List*, Describe*, Get*, BatchGet*, Lookup*, Search* y Filter*, más las consultas de Logs Insights y el Live Tail de CloudWatch Logs.'],
+        ['Lecturas rechazadas', 'Incluso entre las lecturas, el puente rechaza lo que entrega un secreto o un acceso (GetSecretValue, tokens, credenciales temporales, contraseñas, claves SSH, enlaces firmados), lo que lee el contenido de sus datos en lugar de su configuración (objetos S3, elementos DynamoDB, registros Kinesis, resultados de Athena y Redshift, correos, bloques EBS…) y las pocas operaciones con nombre de lectura que modifican algo. Los registros de CloudWatch son la excepción: se leen.'],
+        ['Valores ocultos', 'Los secretos presentes en las respuestas (claves, tokens de sesión, contraseñas, claves de API y de flujo, enlaces firmados…) se sustituyen por <redacted>, igual que los valores de las variables de entorno (Lambda, ECS, Batch, CodeBuild, Amplify, App Runner, SageMaker) salvo con --show-env. Los parámetros que harían devolver un secreto se fuerzan (ssm WithDecryption=false, apigateway includeValue=false, glue HidePassword=true).'],
+        ['--write', 'Añade las operaciones que modifican (arrancar, parar, escalar, actualizar, crear…), una llamada a la vez, cada una confirmada en la página y mostrada en el terminal del puente. Nunca las que borran.'],
+        ['--delete', 'Añade los borrados (Delete*, Terminate*, Detach*, Revoke*…), cada uno confirmado en la página escribiendo de nuevo el nombre del recurso y enviado con el nombre de la operación: una llamada sin él se rechaza.'],
+        ['Nunca', 'Sean cuales sean las opciones: nada que toque su pista de auditoría (CloudTrail, AWS Config, GuardDuty, Security Hub), cerrar o abandonar la organización, crear una clave de acceso o una contraseña, ni abrir una sesión SSM o ECS Exec cuyo token llegaría a la página.'],
+        ['--ssm', 'Añade un shell en sus instancias (Session Manager, retransmitido por el puente: el token de sesión no sale del puente) y SSM Run Command. Es root en la instancia, de ahí una opción aparte.'],
+      ] },
+      { h: 'En qué confía', list: [
+        'En sus credenciales de AWS: el puente nunca puede hacer más que ellas. Un perfil dedicado de solo lectura añade una segunda barrera. La política administrada ViewOnlyAccess, más SecurityAudit, basta para el inventario, la vista 3D, las alertas y la identidad sin dar acceso al contenido de sus datos. ReadOnlyAccess va más lejos (permite por ejemplo leer los objetos S3, lo que el puente rechaza de todos modos). Si los registros no deben leerse, quite logs:GetLogEvents, logs:FilterLogEvents, logs:StartQuery y logs:StartLiveTail.',
+        'Varias cuentas (--profile repetido o --all-profiles): la página puede pasar de una cuenta ofrecida a otra. Con --assume-role también puede abrir las demás cuentas de su organización mediante sts:AssumeRole; esas cuentas siguen en solo lectura, sean cuales sean --write, --delete y --ssm.',
+        'En la página que abre: una página cuyo origen acepta el puente puede usarlo, dentro de las opciones dadas. Las páginas de /aws son archivos estáticos en S3 detrás de CloudFront: ningún código del lado del servidor las genera y ninguna base de datos ni interfaz permite modificarlas, así que no hay ninguna aplicación que atacar. Modificar la página exigiría acceso de escritura a la cuenta de AWS que la aloja, o una dependencia npm maliciosa en el momento del build. Es poco probable, pero no imposible: una página modificada podría entonces leer lo que expone su puente (y modificar, borrar o abrir un shell con --write, --delete o --ssm). Para descartar ese riesgo por completo, construya la página desde el repositorio público y lance el puente con --no-default-origin --origin http://localhost:4321.',
+        'En el script del puente: un solo archivo legible, con la biblioteca estándar de Python más boto3. Compare su huella más abajo.',
+      ] },
+      { h: 'Lo que cuesta', list: [
+        'El inventario solo usa llamadas List y Describe, gratuitas.',
+        'Algunas llamadas las factura AWS: Cost Explorer, las consultas de Logs Insights (según el volumen leído), el Live Tail (por minuto). La página solo las hace cuando usted las pide.',
+      ] },
+      { h: 'Llamadas al exterior', list: [
+        'El puente solo llama a los puntos de acceso de AWS (o al indicado con --endpoint-url, para LocalStack por ejemplo). El shell SSM usa una WebSocket hacia ssmmessages, en AWS.',
+        'En el navegador, la Content-Security-Policy de /aws solo permite conexiones al propio sitio y al bucle local (127.0.0.1, localhost).',
+      ] },
+      { h: 'Lo que ve duvoux.net', list: [
+        'Los registros de acceso habituales de CloudFront: dirección IP, navegador y rutas cargadas (nunca el #fragmento). Alimentan una página privada de estadísticas.',
+        'Ningún script de analítica, ninguna cookie ni rastreador en /aws. El sitio carga la fuente JetBrains Mono desde Google Fonts.',
+      ] },
+      { h: 'Informar de un problema', p: ['Escriba a contact@duvoux.net, o abra una issue en el repositorio público.'] },
+    ],
+  },
+};
+const T = C[lang];
+const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text-terminal-cyan break-all';
+---
+
+<article class="font-mono text-sm text-terminal-white space-y-6">
+  <h1 class="text-2xl text-terminal-green font-bold">🔒 {T.title}</h1>
+  <p>{T.intro}</p>
+  <p class="flex flex-wrap gap-3 text-xs">
+    <a href={page} class="text-terminal-green underline">{T.back}</a>
+    <a href={`${page}#demo`} class="text-terminal-yellow underline">{T.demo}</a>
+  </p>
+
+  <section class="border border-terminal-green/30 rounded p-4 space-y-2">
+    <p class="text-terminal-dim">aws-bridge.py · {kib} KiB · {lines} {({ fr: 'lignes', en: 'lines', es: 'líneas' })[lang]} · SHA-256</p>
+    <p><code class={code}>{sha}</code></p>
+    <p class="text-terminal-dim">{T.check}</p>
+    <p><code class={code}>curl -s https://duvoux.net/aws/aws-bridge.py | shasum -a 256</code></p>
+    {REPO ? <p class="text-terminal-dim">{T.repo} <a href={REPO} class="text-terminal-cyan underline">{REPO.replace('https://', '')}</a></p>
+          : <p class="text-terminal-dim">{T.noRepo}</p>}
+  </section>
+
+  {T.blocks.map((b) => (
+    <section>
+      <h2 class="text-lg text-terminal-green font-bold mb-2">{b.h}</h2>
+      {b.p?.map((t) => <p class="mb-2">{t}</p>)}
+      {b.rows && (
+        <dl class="grid gap-x-4 gap-y-2 sm:grid-cols-[12rem_1fr]">
+          {b.rows.map(([k, v]) => (<><dt class="text-terminal-cyan">{k}</dt><dd>{v}</dd></>))}
+        </dl>
+      )}
+      {b.list && <ul class="list-disc ml-5 space-y-1">{b.list.map((t) => <li>{t}</li>)}</ul>}
+    </section>
+  ))}
+
+  <p class="text-terminal-dim text-xs">{({ fr: 'Crédit : la texture d’environnement de la vue 3D est', en: 'Credit: the environment texture of the 3D view is', es: 'Crédito: la textura de entorno de la vista 3D es' })[lang]} environmentSpecular.env, <a href="https://github.com/BabylonJS/Assets" class="underline">Babylon.js Assets</a> (CC BY 4.0).</p>
+</article>

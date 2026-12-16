@@ -1,0 +1,1147 @@
+---
+// /aws: AWS console of the visitor's own account, through the local bridge (public/aws/aws-bridge.py → boto3): inventory of
+// every resource (≈90 types + every tagged resource), relations between them (list + graph), every API operation,
+// CloudWatch Logs (search, live tail, Insights), CloudTrail, SSM (shell, Run Command), sphere and 3D views.
+// Read-only unless the bridge runs with --write (changes) / --delete (deletions, name retyped) / --ssm. Nothing goes through duvoux.net.
+interface Props {
+  lang: 'fr' | 'en' | 'es';
+}
+const { lang } = Astro.props;
+import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+const bridgeHash = createHash('sha256').update(readFileSync('public/aws/aws-bridge.py')).digest('hex').slice(0, 10);
+
+const S = {
+  fr: {
+    connectTitle: 'Connexion à votre compte AWS',
+    demoTry: '▶ essayer sans compte AWS', demoNote: 'un compte fictif simulé dans votre navigateur : inventaire, 3D, logs, CloudTrail, IAM, shell, modifications, rien de réel.',
+    demoBanner: 'DÉMO — compte fictif, simulé dans votre navigateur. Vos modifications sont perdues au rechargement.',
+    demoFind: 'À trouver : pourquoi les paiements échouent depuis cette nuit (et le réparer), un SSH ouvert au monde, un volume non chiffré rattaché à rien, une stack CloudFormation en échec, une instance oubliée dans une autre région, et côté identités un compte sans MFA, une vieille clé d’accès et un rôle que n’importe qui peut assumer.',
+    demoLeave: 'quitter la démo',
+    step1: 'Téléchargez le pont local', step1b: '(Python 3 et boto3 :', step1c: ') :',
+    step2: 'Lancez-le avec le profil voulu (SSO : faites d’abord', step2x: ') :', step2b: 'autre région par défaut :',
+    step3: 'Ouvrez le lien qu’il affiche (il contient un jeton à usage unique), ou collez l’adresse et le jeton ci-dessous.',
+    address: 'Adresse du pont', token: 'Jeton', connect: 'Se connecter',
+    secMore: 'Modèle de sécurité, empreinte du pont et profil IAM conseillé →',
+    security: 'Votre navigateur parle directement au pont sur 127.0.0.1 ; vos identifiants AWS restent dans le pont, rien ne passe par duvoux.net. Par défaut en lecture seule : le pont n’exécute que les opérations List*, Describe*, Get*, BatchGet*, Lookup*, Search* et Filter*, jamais celles qui révèlent un secret ou donnent un accès (GetSecretValue, GetSessionToken, GetPasswordData, liens signés, clés SSH…) ni celles qui lisent le contenu de vos données (objets S3, items DynamoDB, records Kinesis, résultats de requêtes, mails ; les journaux CloudWatch restent lisibles), et masque les valeurs secrètes et les variables d’environnement des réponses. Avec --write, il accepte les opérations qui modifient (démarrer, arrêter, redimensionner, activer…), chacune confirmée ici et affichée dans son terminal, mais pas celles qui suppriment ou retirent (Delete*, Terminate*, Remove*, Detach*, Revoke*, Release*…) : il faut --delete, et chaque suppression se confirme en retapant le nom de la ressource. Jamais ce qui touche à CloudTrail, AWS Config, GuardDuty ou Security Hub, ni la fermeture d’un compte. Avec --ssm, il ouvre un shell dans vos instances (Session Manager) et lance des commandes (Run Command). Plusieurs comptes : --profile répété ou --all-profiles ; --assume-role NOM ouvre en lecture seule les autres comptes de votre organisation. Il n’accepte que cette page, avec le jeton. Ctrl+C l’arrête.',
+    browser: 'Chrome demande l’autorisation d’accéder aux appareils du réseau local : acceptez-la. Safari bloque ces connexions.',
+    flags: 'pour modifier vos ressources / ouvrir un shell :', disconnect: 'Déconnecter', sphere: 'sphère', inventory: 'inventaire', api: 'API', logs: 'logs', trail: 'CloudTrail', ssm: 'SSM', org: 'organisation', iam: 'identité', account: 'compte', multi: 'plusieurs comptes :', allRegions: 'toutes les régions', every: 'actualisation', off: 'manuelle', refresh: 'actualiser',
+  },
+  en: {
+    connectTitle: 'Connect to your AWS account',
+    demoTry: '▶ try it without an AWS account', demoNote: 'a fictitious account simulated in your browser: inventory, 3D, logs, CloudTrail, IAM, shell, changes, nothing real.',
+    demoBanner: 'DEMO — fictitious account, simulated in your browser. Your changes are lost on reload.',
+    demoFind: 'To find: why payments have been failing since last night (and fix it), SSH open to the world, an unencrypted volume attached to nothing, a failed CloudFormation stack, an instance forgotten in another region, and on the identity side a user without MFA, an old access key and a role anyone can assume.',
+    demoLeave: 'leave the demo',
+    step1: 'Download the local bridge', step1b: '(Python 3 and boto3:', step1c: '):',
+    step2: 'Run it with the profile you want (SSO: run', step2x: 'first):', step2b: 'other default region:',
+    step3: 'Open the link it prints (it holds a one-time token), or paste the address and token below.',
+    address: 'Bridge address', token: 'Token', connect: 'Connect',
+    secMore: 'Security model, bridge fingerprint and recommended IAM profile →',
+    security: 'Your browser talks straight to the bridge on 127.0.0.1; your AWS credentials stay in the bridge, nothing goes through duvoux.net. Read-only by default: the bridge only runs List*, Describe*, Get*, BatchGet*, Lookup*, Search* and Filter* operations, never those that reveal a secret or hand out access (GetSecretValue, GetSessionToken, GetPasswordData, signed links, SSH keys…) nor those that read the content of your data (S3 objects, DynamoDB items, Kinesis records, query results, mail; CloudWatch logs stay readable), and masks secret values and environment variables in the answers. With --write it accepts the operations that change things (start, stop, resize, enable…), each one confirmed here and printed in its terminal, but not those that delete or take away (Delete*, Terminate*, Remove*, Detach*, Revoke*, Release*…): they need --delete, and each deletion is confirmed by typing the resource’s name again. Never what touches CloudTrail, AWS Config, GuardDuty or Security Hub, nor closing an account. With --ssm it opens a shell in your instances (Session Manager) and runs commands (Run Command). Several accounts: repeat --profile or use --all-profiles; --assume-role NAME opens the other accounts of your organization, read-only. It only accepts this page, with the token. Ctrl+C stops it.',
+    browser: 'Chrome asks for permission to access devices on your local network: allow it. Safari blocks these connections.',
+    flags: 'to change your resources / open a shell:', disconnect: 'Disconnect', sphere: 'sphere', inventory: 'inventory', api: 'API', logs: 'logs', trail: 'CloudTrail', ssm: 'SSM', org: 'organization', iam: 'identity', account: 'account', multi: 'several accounts:', allRegions: 'all regions', every: 'refresh', off: 'manual', refresh: 'refresh',
+  },
+  es: {
+    connectTitle: 'Conexión a su cuenta AWS',
+    demoTry: '▶ probar sin cuenta AWS', demoNote: 'una cuenta ficticia simulada en su navegador: inventario, 3D, logs, CloudTrail, IAM, shell, cambios, nada real.',
+    demoBanner: 'DEMO — cuenta ficticia, simulada en su navegador. Sus cambios se pierden al recargar.',
+    demoFind: 'Por encontrar: por qué los pagos fallan desde anoche (y repararlo), un SSH abierto al mundo, un volumen sin cifrar conectado a nada, una pila de CloudFormation fallida, una instancia olvidada en otra región y, del lado de las identidades, un usuario sin MFA, una clave de acceso antigua y un rol que cualquiera puede asumir.',
+    demoLeave: 'salir de la demo',
+    step1: 'Descargue el puente local', step1b: '(Python 3 y boto3:', step1c: '):',
+    step2: 'Ejecútelo con el perfil deseado (SSO: ejecute antes', step2x: '):', step2b: 'otra región por defecto:',
+    step3: 'Abra el enlace que muestra (contiene un token de un solo uso), o pegue la dirección y el token abajo.',
+    address: 'Dirección del puente', token: 'Token', connect: 'Conectar',
+    secMore: 'Modelo de seguridad, huella del puente y perfil IAM recomendado →',
+    security: 'Su navegador habla directamente con el puente en 127.0.0.1; sus credenciales AWS se quedan en el puente, nada pasa por duvoux.net. Por defecto en solo lectura: el puente solo ejecuta operaciones List*, Describe*, Get*, BatchGet*, Lookup*, Search* y Filter*, nunca las que revelan un secreto o dan un acceso (GetSecretValue, GetSessionToken, GetPasswordData, enlaces firmados, claves SSH…) ni las que leen el contenido de sus datos (objetos S3, ítems DynamoDB, registros Kinesis, resultados de consultas, correos; los registros de CloudWatch siguen legibles), y oculta los valores secretos y las variables de entorno de las respuestas. Con --write acepta las operaciones que modifican (iniciar, detener, redimensionar, activar…), cada una confirmada aquí y mostrada en su terminal, pero no las que eliminan o retiran (Delete*, Terminate*, Remove*, Detach*, Revoke*, Release*…): hace falta --delete, y cada eliminación se confirma escribiendo de nuevo el nombre del recurso. Nunca lo que toca CloudTrail, AWS Config, GuardDuty o Security Hub, ni el cierre de una cuenta. Con --ssm abre un shell en sus instancias (Session Manager) y ejecuta comandos (Run Command). Varias cuentas: --profile repetido o --all-profiles; --assume-role NOMBRE abre en solo lectura las demás cuentas de su organización. Solo acepta esta página, con el token. Ctrl+C lo detiene.',
+    browser: 'Chrome pide permiso para acceder a los dispositivos de la red local: acéptelo. Safari bloquea estas conexiones.',
+    flags: 'para modificar sus recursos / abrir un shell:', disconnect: 'Desconectar', sphere: 'esfera', inventory: 'inventario', api: 'API', logs: 'logs', trail: 'CloudTrail', ssm: 'SSM', org: 'organización', iam: 'identidad', account: 'cuenta', multi: 'varias cuentas:', allRegions: 'todas las regiones', every: 'actualización', off: 'manual', refresh: 'actualizar',
+  },
+}[lang];
+
+const btn = 'border border-terminal-green/50 text-terminal-green hover:bg-terminal-green/10 rounded px-3 py-1 font-mono text-sm transition-colors disabled:opacity-40';
+const field = 'bg-transparent border border-terminal-green/30 rounded px-2 py-1 text-terminal-green font-mono text-sm focus:outline-none focus:border-terminal-green';
+const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text-terminal-cyan';
+---
+
+<div id="aws" data-lang={lang} class="font-mono text-sm">
+  <section id="aws-connect" class="border border-terminal-green/30 rounded p-4 mb-6" hidden>
+    <h2 class="text-lg text-terminal-green font-bold mb-3">{S.connectTitle}</h2>
+    <p id="aws-connect-error" class="text-terminal-red mb-3" hidden></p>
+    <p class="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1"><a id="aws-demo" href="#demo" class={`${btn} border-terminal-yellow/60 text-terminal-yellow`}>{S.demoTry}</a> <span class="text-terminal-dim text-xs">{S.demoNote}</span></p>
+    <ol class="list-decimal ml-5 space-y-3 text-terminal-white">
+      <li>{S.step1} <a href={`/aws/aws-bridge.py?v=${bridgeHash}`} download="aws-bridge.py" class="text-terminal-cyan underline">aws-bridge.py</a> {S.step1b} <code class={code}>pip3 install boto3</code>{S.step1c}</li>
+      <li>{S.step2} <code class={code}>aws sso login --profile …</code>{S.step2x} <code class={code}>python3 aws-bridge.py --profile mon-profil</code> <span class="text-terminal-dim">· {S.step2b} <code class={code}>--region eu-west-3</code> · {S.flags} <code class={code}>--write</code> <code class={code}>--delete</code> <code class={code}>--ssm</code> · {S.multi} <code class={code}>--profile a --profile b</code> <code class={code}>--all-profiles</code> <code class={code}>--assume-role OrganizationAccountAccessRole</code></span></li>
+      <li>{S.step3}</li>
+    </ol>
+    <form id="aws-form" class="flex flex-wrap items-end gap-3 mt-4">
+      <label class="flex flex-col gap-1 text-terminal-dim">{S.address}<input id="aws-addr" class={field} value="127.0.0.1:8792" autocomplete="off" /></label>
+      <label class="flex flex-col gap-1 text-terminal-dim grow">{S.token}<input id="aws-token" class={field} type="password" autocomplete="off" spellcheck="false" /></label>
+      <button class={btn} type="submit">{S.connect}</button>
+    </form>
+    <p class="text-terminal-dim text-xs mt-4">🔒 {S.security} <a href={lang === 'fr' ? '/aws/securite' : `/${lang}/aws/securite`} class="text-terminal-cyan underline">{S.secMore}</a></p>
+    <p class="text-terminal-dim text-xs mt-1">{S.browser}</p>
+  </section>
+
+  <section id="aws-app" hidden>
+    <div id="aws-demo-banner" class="border border-terminal-yellow/60 rounded px-3 py-1.5 mb-2 text-xs text-terminal-yellow" hidden>
+      <strong>{S.demoBanner}</strong> <span class="text-terminal-dim">{S.demoFind}</span>
+      <a id="aws-demo-leave" href="#" class="underline ml-1">{S.demoLeave}</a>
+    </div>
+    <div class="flex flex-wrap items-center gap-x-4 gap-y-2 border border-terminal-green/30 rounded px-3 py-2 mb-2">
+      <span id="aws-account" class="font-bold text-terminal-yellow"></span>
+      <span id="aws-arn" class="text-terminal-cyan truncate max-w-[30rem]"></span>
+      <span id="aws-mode" class="text-terminal-dim text-xs"></span>
+      <span id="aws-calls" class="text-terminal-dim text-xs" title="AWS"></span>
+      <label id="aws-acct-wrap" class="ml-auto flex items-center gap-1 text-terminal-dim text-xs" hidden>{S.account}
+        <select id="aws-acct" class={field}></select></label>
+      <label class="flex items-center gap-1 text-terminal-dim text-xs">region
+        <select id="aws-region" class={field}></select></label>
+      <label class="flex items-center gap-1 text-terminal-dim text-xs">{S.every}
+        <select id="aws-every" class={field}>
+          <option value="0">{S.off}</option><option value="300">5 min</option><option value="900">15 min</option><option value="1800">30 min</option><option value="3600">1 h</option>
+        </select></label>
+      <button id="aws-refresh" class={btn} type="button" title="r">↻ {S.refresh}</button>
+      <button id="aws-disconnect" class={btn} type="button">{S.disconnect}</button>
+    </div>
+    <div class="flex flex-wrap items-center gap-2 mb-2">
+      <nav id="aws-tabs" class="flex flex-wrap gap-1" aria-label="views">
+        <button data-view="inventory" class={btn} type="button" title="1">☰ {S.inventory}</button>
+        <button data-view="api" class={btn} type="button" title="2">⚙ {S.api}</button>
+        <button data-view="sphere" class={btn} type="button" title="v">◍ {S.sphere}</button>
+        <button data-view="3d" class={btn} type="button" title="3">▲ 3D</button>
+        <button data-view="logs" class={btn} type="button" title="4">≡ {S.logs}</button>
+        <button data-view="trail" class={btn} type="button" title="5">🕵 {S.trail}</button>
+        <button data-view="ssm" class={btn} type="button" title="6">&gt;_ {S.ssm}</button>
+        <button data-view="org" class={btn} type="button" title="7">⌂ {S.org}</button>
+        <button data-view="iam" class={btn} type="button" title="8">🪪 {S.iam}</button>
+      </nav>
+      <label id="aws-filter-wrap" class="flex items-center gap-1 text-terminal-yellow">/
+        <input id="aws-filter" class={`${field} w-80`} placeholder="web|api  !stopped  type=ec2*  state=bad  tag:env=prod" autocomplete="off" spellcheck="false" />
+      </label>
+      <button id="aws-tags" class={btn} type="button" title="tags">🏷 tags<span data-tcount></span></button>
+      <span id="aws-count" class="text-terminal-dim text-xs"></span>
+      <span id="aws-progress" class="text-terminal-dim text-xs"></span>
+      <span id="aws-msg" class="text-terminal-red text-xs"></span>
+    </div>
+
+    <div id="aws-inventory" hidden>
+      <div id="aws-kinds" class="flex flex-wrap gap-1 mb-2 text-xs"></div>
+      <div class="border border-terminal-green/30 rounded overflow-auto" style="height: 58vh">
+        <table class="w-full text-left text-xs whitespace-nowrap">
+          <thead id="aws-thead" class="sticky top-0 bg-terminal-bg text-terminal-yellow"></thead>
+          <tbody id="aws-tbody"></tbody>
+        </table>
+      </div>
+      <details id="aws-errors" class="mt-2 text-xs" hidden><summary class="text-terminal-yellow cursor-pointer"></summary><ul class="mt-1 space-y-0.5 text-terminal-dim"></ul></details>
+    </div>
+
+    <div id="aws-api" class="grid gap-3 items-start lg:grid-cols-[16rem_18rem_1fr]" hidden>
+      <div class="border border-terminal-green/30 rounded p-2">
+        <input id="aws-svc-q" class={`${field} w-full mb-2 text-xs`} placeholder="ec2, lambda, s3…" autocomplete="off" spellcheck="false" />
+        <ul id="aws-svcs" class="overflow-y-auto text-xs space-y-0.5" style="height: 56vh"></ul>
+      </div>
+      <div class="border border-terminal-green/30 rounded p-2">
+        <input id="aws-op-q" class={`${field} w-full mb-2 text-xs`} placeholder="describe, list…" autocomplete="off" spellcheck="false" />
+        <ul id="aws-ops" class="overflow-y-auto text-xs space-y-0.5" style="height: 56vh"></ul>
+      </div>
+      <div id="aws-call" class="border border-terminal-green/30 rounded p-3 text-xs min-w-0"></div>
+    </div>
+
+    <div id="aws-3d" hidden></div>
+    <div id="aws-logs" hidden></div>
+    <div id="aws-trail" hidden></div>
+    <div id="aws-ssm" hidden></div>
+    <div id="aws-org" hidden></div>
+    <div id="aws-iam" hidden></div>
+
+    <div id="aws-sphere" hidden><div class="grid gap-3 items-start lg:grid-cols-[1fr_18rem]">
+      <div class="relative border border-terminal-green/30 rounded bg-black/40">
+        <canvas id="aws-canvas" tabindex="0" aria-label="AWS resources sphere" class="block w-full outline-none" style="height: 65vh"></canvas>
+        <div id="aws-tip" class="pointer-events-none absolute z-10 max-w-xs bg-gray-900/95 border border-terminal-green/30 rounded px-2 py-1 text-xs text-terminal-white whitespace-pre-line" hidden></div>
+      </div>
+      <aside class="space-y-3 text-xs">
+        <label class="flex items-center justify-between gap-2 text-terminal-dim"><span id="aws-groupby-label"></span><select id="aws-groupby" class={field}></select></label>
+        <ul id="aws-legend" class="flex flex-wrap gap-x-3 gap-y-1 text-terminal-white"></ul>
+        <p id="aws-sphere-help" class="text-terminal-dim"></p>
+        <div id="aws-sinfo" class="border border-terminal-green/20 rounded p-2 whitespace-pre-wrap break-words text-terminal-white" hidden></div>
+        <ul id="aws-sgroups" class="space-y-0.5 overflow-y-auto" style="max-height: 40vh"></ul>
+      </aside>
+    </div></div>
+
+    <div id="aws-detail" class="border border-terminal-green/30 rounded mt-2" hidden>
+      <div class="flex flex-wrap items-center gap-2 border-b border-terminal-green/30 px-3 py-2">
+        <button id="aws-dclose" class={btn} type="button">✕ esc</button>
+        <button id="aws-dback" class={btn} type="button" title="backspace" hidden>← </button>
+        <span id="aws-dtitle" class="text-terminal-cyan font-bold mr-2"></span>
+        <span id="aws-dacts" class="flex flex-wrap gap-2"></span>
+      </div>
+      <div id="aws-dwrite" class="flex flex-wrap items-center gap-2 px-3 py-1 border-b border-terminal-green/20 text-xs" hidden></div>
+      <div class="grid gap-2 p-2 lg:grid-cols-[minmax(20rem,28rem)_1fr] text-xs">
+        <div id="aws-rels" class="overflow-auto" style="max-height: 46vh"></div>
+        <div class="relative border border-terminal-green/20 rounded bg-black/40 min-w-0">
+          <div class="absolute top-1 right-2 z-10 flex items-center gap-1 text-terminal-dim"><span id="aws-gdepth-label"></span>
+            <select id="aws-gdepth" class="bg-black/60 border border-terminal-green/30 rounded px-1"><option>1</option><option selected>2</option><option>3</option></select></div>
+          <canvas id="aws-graph" class="block w-full" style="height: 46vh"></canvas>
+          <div id="aws-gtip" class="pointer-events-none absolute z-10 max-w-xs bg-gray-900/95 border border-terminal-green/30 rounded px-2 py-1 text-xs text-terminal-white whitespace-pre-line" hidden></div>
+        </div>
+      </div>
+      <details class="px-3 pb-2"><summary class="text-terminal-yellow text-xs cursor-pointer">JSON</summary>
+        <pre id="aws-dbody" class="p-2 text-xs text-terminal-white overflow-auto whitespace-pre-wrap break-all" style="max-height: 50vh"></pre></details>
+    </div>
+
+    <p class="text-terminal-dim text-xs mt-2">
+      <b class="text-terminal-yellow">1</b> inventory · <b class="text-terminal-yellow">2</b> API · <b class="text-terminal-yellow">v</b> sphere · <b class="text-terminal-yellow">3</b> 3D · <b class="text-terminal-yellow">4</b> logs · <b class="text-terminal-yellow">5</b> CloudTrail · <b class="text-terminal-yellow">6</b> SSM · <b class="text-terminal-yellow">7</b> org · <b class="text-terminal-yellow">8</b> identity · <b class="text-terminal-yellow">/</b> filter · <b class="text-terminal-yellow">r</b> refresh · <b class="text-terminal-yellow">⌫</b> back · <b class="text-terminal-yellow">esc</b> close · <b class="text-terminal-yellow">right click</b> / <b class="text-terminal-yellow">a</b> actions · <b class="text-terminal-yellow">⌘/ctrl-click</b> multi-select
+    </p>
+  </section>
+</div>
+
+<style is:global>
+  #aws tbody tr { cursor: pointer; }
+  #aws tbody tr:hover { background: color-mix(in srgb, var(--t-green) 8%, transparent); }
+  #aws tbody tr.sel { background: color-mix(in srgb, var(--t-cyan) 22%, transparent); }
+  #aws tbody td, #aws thead th { padding: 2px 10px; }
+  #aws thead th { cursor: pointer; user-select: none; }
+  #aws .s-ok { color: var(--t-green); }
+  #aws .s-warn { color: var(--t-yellow); }
+  #aws .s-bad { color: var(--t-red); }
+  #aws .s-pending { color: #ff9f1c; }
+  #aws .s-done, #aws .s-term { color: var(--t-dim); }
+  #aws nav button[aria-pressed="true"], #aws .chip[aria-pressed="true"] { background: color-mix(in srgb, var(--t-green) 18%, transparent); }
+  #aws .chip { border: 1px solid color-mix(in srgb, var(--t-green) 35%, transparent); border-radius: 4px; padding: 0 6px; color: var(--t-white); }
+  #aws .pick { cursor: pointer; padding: 1px 4px; border-radius: 3px; }
+  #aws .pick:hover { background: color-mix(in srgb, var(--t-green) 10%, transparent); }
+  #aws .pick.on { background: color-mix(in srgb, var(--t-cyan) 22%, transparent); }
+  #aws .op-write { color: var(--t-yellow); }
+  #aws .op-exec { color: #ff6bd5; }
+  #aws .rel { cursor: pointer; }
+  #aws .rel:hover { background: color-mix(in srgb, var(--t-green) 10%, transparent); }
+  #aws [data-l="out"] > div:hover, #aws [data-t="body"] tr:hover { background: color-mix(in srgb, var(--t-green) 6%, transparent); }
+  #aws [data-t="body"] td { padding: 1px 8px; }
+  #aws [data-t="body"] tr { cursor: pointer; }
+</style>
+
+<script>
+  import { DEMO_BASE, isDemo, bridgeInfo, call, cellText, currentAccount, setAccount, skeleton, cliLine, columnsOf, consoleUrl, escapeHtml, firstList, inventory, loadBridge, opDetail, saveBridge, AwsError, BridgeError, type Bridge, type BridgeInfo, type Inventory, type OpDetail, type Res, type ServiceInfo, type Shape, type State } from '../lib/aws';
+  import { Aws3DView } from '../lib/aws3d';
+  import { Relations, drawGraph } from '../lib/awsRelations';
+  import { actionsFor, confirmCall, runAction, regionOf, type Ctx } from '../lib/awsWrite';
+  import { LogsView } from '../lib/awsLogs';
+  import { TrailView } from '../lib/awsTrail';
+  import { SsmView } from '../lib/awsSsm';
+  import { OrgView } from '../lib/awsOrg';
+  import { IamView } from '../lib/awsIam';
+  import { arnOf, catalogOf, closeMenu, openMenu, resetCatalog, type MenuItem } from '../lib/awsMenu';
+  import { SphereGraph, type SphereItem, type Selection } from '../lib/sphereGraph';
+  import { sphereFullscreen } from '../lib/sphereFullscreen';
+  import { TagPicker } from '../lib/tagPicker';
+
+  type Lang = 'fr' | 'en' | 'es';
+  type Main = 'inventory' | 'api' | 'sphere' | '3d' | 'logs' | 'trail' | 'ssm' | 'org' | 'iam';
+  const VIEWS: Main[] = ['inventory', 'api', 'sphere', '3d', 'logs', 'trail', 'ssm', 'org', 'iam'];
+  const L = {
+    fr: {
+      unreachable: 'Pont injoignable sur {a} : est-il lancé ? (et l’accès au réseau local est-il autorisé dans le navigateur ?)',
+      badToken: 'Jeton refusé par le pont : relancez-le et ouvrez le nouveau lien.', readOnly: 'lecture seule',
+      loading: (d: number, t: number) => `inventaire ${d}/${t} appels…`, empty: 'aucune ressource', rows: (n: number, t: number) => `${n} / ${t}`,
+      errors: (n: number) => `${n} appel(s) en erreur (droits, service absent de la région…)`, all: 'tout',
+      states: { ok: 'ok', warn: 'à vérifier', bad: 'échec', pending: 'transition', done: 'arrêté', term: 'supprimé' } as Record<State, string>,
+      console: 'console AWS ↗', apiCall: 'appel API', copy: 'copier le JSON', copied: 'copié',
+      pickSvc: 'Choisissez un service, puis une opération de lecture.', ops: (n: number, a: number) => `${n} opérations de lecture sur ${a}`,
+      params: 'Paramètres (JSON)', required: 'obligatoires :', none: 'aucun', run: 'exécuter', running: 'appel en cours…', maxItems: 'max éléments',
+      cli: 'Équivalent AWS CLI :', result: (n: number, path: string, ms: number) => `${n} élément(s) dans ${path || 'la réponse'} · ${ms} ms`, truncated: 'tronqué (max éléments atteint)',
+      raw: 'réponse brute', badJson: 'JSON invalide :', denied: 'refusé par le pont (lecture seule, opération sensible)', paged: 'paginée',
+      global: 'global', endpoint: 'endpoint', fields: 'champs', allRegions: 'toutes les régions',
+      groupBy: 'Regrouper par', groups: { account: 'compte', kind: 'type', service: 'service', region: 'région', vpc: 'VPC', state: 'état' }, noVpc: 'hors VPC',
+      sphereHelp: 'Glisser pour tourner · molette ou +/- pour zoomer · flèches : déplacer · maj+flèches : tourner · 0 : recentrer · clic : détail. Couleur = état, anneau = problème ; cliquez un état pour n’afficher que lui (plusieurs se cumulent). Le filtre et les types choisis dans l’inventaire s’appliquent aussi ici.',
+      write: 'écriture (--write)', del: 'suppression (--delete)', ssm: 'shell SSM (--ssm)', calls: (n: number, b: number) => `${n} appels AWS · ${b} facturables`,
+      rels: (n: number) => `${n} ressource(s) liée(s)`, noRels: 'Aucune ressource liée dans l’inventaire.', out: '→', in: '←', unknown: 'Hors inventaire (autre région, autre compte, type non listé) :',
+      depth: 'profondeur', logs: '≡ logs', trail: '🕵 CloudTrail', shell: '>_ shell', runCmd: '⚡ commande', actions: 'actions :', noWriteHint: 'lecture seule (pont sans --write)',
+      runWrite: 'exécuter (modifie)', runExec: 'exécuter (sur les instances)', opWrite: 'modifie', opExec: 'exécute', opDel: 'supprime (--delete)', runDel: 'supprimer', billed: 'facturé par AWS', everyMin: 'toutes les régions : 15 min au minimum (quotas et appels facturés)',
+      menu: '⋯ actions', open: 'ⓘ détail', copyId: 'copier l’ID', copyArn: 'copier l’ARN', copyName: 'copier le nom', filterKind: 'filtrer : ce type', filterVpc: 'filtrer : ce VPC', picked: (n: number) => `${n} sélectionnée(s) · clic droit : actions groupées`,
+      allAccts: (n: number) => `tous les comptes (${n})`, accounts: (n: number) => `${n} comptes`, ro: 'lecture seule (rôle assumé)', badAcct: 'session invalide',
+    },
+    en: {
+      unreachable: 'Bridge unreachable on {a}: is it running? (and is local network access allowed in the browser?)',
+      badToken: 'Token refused by the bridge: restart it and open the new link.', readOnly: 'read-only',
+      loading: (d: number, t: number) => `inventory ${d}/${t} calls…`, empty: 'no resource', rows: (n: number, t: number) => `${n} / ${t}`,
+      errors: (n: number) => `${n} call(s) failed (rights, service not in the region…)`, all: 'all',
+      states: { ok: 'ok', warn: 'to check', bad: 'failed', pending: 'changing', done: 'stopped', term: 'deleted' } as Record<State, string>,
+      console: 'AWS console ↗', apiCall: 'API call', copy: 'copy JSON', copied: 'copied',
+      pickSvc: 'Pick a service, then a read operation.', ops: (n: number, a: number) => `${n} read operations out of ${a}`,
+      params: 'Parameters (JSON)', required: 'required:', none: 'none', run: 'run', running: 'calling…', maxItems: 'max items',
+      cli: 'AWS CLI equivalent:', result: (n: number, path: string, ms: number) => `${n} item(s) in ${path || 'the answer'} · ${ms} ms`, truncated: 'truncated (max items reached)',
+      raw: 'raw answer', badJson: 'invalid JSON:', denied: 'refused by the bridge (read-only, sensitive operation)', paged: 'paginated',
+      global: 'global', endpoint: 'endpoint', fields: 'fields', allRegions: 'all regions',
+      groupBy: 'Group by', groups: { account: 'account', kind: 'type', service: 'service', region: 'region', vpc: 'VPC', state: 'state' }, noVpc: 'no VPC',
+      sphereHelp: 'Drag to rotate · wheel or +/- to zoom · arrows: move · shift+arrows: rotate · 0: recenter · click: details. Colour = state, ring = problem; click a state to show only it (several add up). The filter and the types picked in the inventory apply here too.',
+      write: 'write (--write)', del: 'delete (--delete)', ssm: 'SSM shell (--ssm)', calls: (n: number, b: number) => `${n} AWS calls · ${b} billed`,
+      rels: (n: number) => `${n} linked resource(s)`, noRels: 'No linked resource in the inventory.', out: '→', in: '←', unknown: 'Outside the inventory (other region, other account, type not listed):',
+      depth: 'depth', logs: '≡ logs', trail: '🕵 CloudTrail', shell: '>_ shell', runCmd: '⚡ command', actions: 'actions:', noWriteHint: 'read-only (bridge without --write)',
+      runWrite: 'run (changes)', runExec: 'run (on instances)', opWrite: 'changes', opExec: 'runs', opDel: 'deletes (--delete)', runDel: 'delete', billed: 'billed by AWS', everyMin: 'all regions: 15 min at least (quotas and billed calls)',
+      menu: '⋯ actions', open: 'ⓘ details', copyId: 'copy the ID', copyArn: 'copy the ARN', copyName: 'copy the name', filterKind: 'filter: this type', filterVpc: 'filter: this VPC', picked: (n: number) => `${n} selected · right click: bulk actions`,
+      allAccts: (n: number) => `all accounts (${n})`, accounts: (n: number) => `${n} accounts`, ro: 'read-only (assumed role)', badAcct: 'invalid session',
+    },
+    es: {
+      unreachable: 'Puente inaccesible en {a}: ¿está en marcha? (¿y está permitido el acceso a la red local en el navegador?)',
+      badToken: 'Token rechazado por el puente: reinícielo y abra el nuevo enlace.', readOnly: 'solo lectura',
+      loading: (d: number, t: number) => `inventario ${d}/${t} llamadas…`, empty: 'ningún recurso', rows: (n: number, t: number) => `${n} / ${t}`,
+      errors: (n: number) => `${n} llamada(s) con error (permisos, servicio ausente en la región…)`, all: 'todo',
+      states: { ok: 'ok', warn: 'a revisar', bad: 'error', pending: 'transición', done: 'parado', term: 'eliminado' } as Record<State, string>,
+      console: 'consola AWS ↗', apiCall: 'llamada API', copy: 'copiar el JSON', copied: 'copiado',
+      pickSvc: 'Elija un servicio y luego una operación de lectura.', ops: (n: number, a: number) => `${n} operaciones de lectura de ${a}`,
+      params: 'Parámetros (JSON)', required: 'obligatorios:', none: 'ninguno', run: 'ejecutar', running: 'llamando…', maxItems: 'máx. elementos',
+      cli: 'Equivalente AWS CLI:', result: (n: number, path: string, ms: number) => `${n} elemento(s) en ${path || 'la respuesta'} · ${ms} ms`, truncated: 'truncado (máx. elementos alcanzado)',
+      raw: 'respuesta en bruto', badJson: 'JSON no válido:', denied: 'rechazado por el puente (solo lectura, operación sensible)', paged: 'paginada',
+      global: 'global', endpoint: 'endpoint', fields: 'campos', allRegions: 'todas las regiones',
+      groupBy: 'Agrupar por', groups: { account: 'cuenta', kind: 'tipo', service: 'servicio', region: 'región', vpc: 'VPC', state: 'estado' }, noVpc: 'sin VPC',
+      sphereHelp: 'Arrastrar para girar · rueda o +/- para zoom · flechas: desplazar · mayús+flechas: girar · 0: recentrar · clic: detalle. Color = estado, anillo = problema; haga clic en un estado para ver solo ese (varios se suman). El filtro y los tipos elegidos en el inventario también se aplican aquí.',
+      write: 'escritura (--write)', del: 'eliminación (--delete)', ssm: 'shell SSM (--ssm)', calls: (n: number, b: number) => `${n} llamadas AWS · ${b} facturadas`,
+      rels: (n: number) => `${n} recurso(s) vinculado(s)`, noRels: 'Ningún recurso vinculado en el inventario.', out: '→', in: '←', unknown: 'Fuera del inventario (otra región, otra cuenta, tipo no listado):',
+      depth: 'profundidad', logs: '≡ logs', trail: '🕵 CloudTrail', shell: '>_ shell', runCmd: '⚡ comando', actions: 'acciones:', noWriteHint: 'solo lectura (puente sin --write)',
+      runWrite: 'ejecutar (modifica)', runExec: 'ejecutar (en las instancias)', opWrite: 'modifica', opExec: 'ejecuta', opDel: 'elimina (--delete)', runDel: 'eliminar', billed: 'facturado por AWS', everyMin: 'todas las regiones: 15 min como mínimo (cuotas y llamadas facturadas)',
+      menu: '⋯ acciones', open: 'ⓘ detalle', copyId: 'copiar el ID', copyArn: 'copiar el ARN', copyName: 'copiar el nombre', filterKind: 'filtrar: este tipo', filterVpc: 'filtrar: esta VPC', picked: (n: number) => `${n} seleccionado(s) · clic derecho: acciones en grupo`,
+      allAccts: (n: number) => `todas las cuentas (${n})`, accounts: (n: number) => `${n} cuentas`, ro: 'solo lectura (rol asumido)', badAcct: 'sesión no válida',
+    },
+  };
+
+  const root = document.getElementById('aws')!;
+  const lang = root.dataset.lang as Lang;
+  const T = L[lang];
+  const $ = <E extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as E;
+  const esc = escapeHtml;
+  const fmt = (s: string, v: Record<string, string>) => s.replace(/\{(\w+)\}/g, (_, k) => v[k] ?? '');
+
+  let bridge: Bridge | null = null;
+  let info: BridgeInfo | null = null;
+  let inv: Inventory | null = null;
+  let main: Main = 'inventory';
+  let kind = '';
+  let sort: { col: string; dir: 1 | -1 } | null = null;
+  let selKey: string | null = null;
+  let timer = 0;
+  let ctl: AbortController | null = null;
+  let catalog: ServiceInfo[] | null = null;
+  let svc = '';
+  let op = '';
+
+  const view3d = new Aws3DView($('aws-3d'), {
+    lang,
+    onOpen: (key, filter) => {
+      filterEl.value = filter;
+      kind = '';
+      setMain('inventory');
+      if (key) { selKey = key; renderInventory(); showRes(inv?.res.find((r) => r.key === key) ?? null); }
+    },
+    onMenu: (key, x, y) => { const r = inv?.res.find((v) => v.key === key); if (r) resMenu(r, x, y); },
+  });
+
+  let rel: Relations | null = null;
+  const ctx: Ctx = {
+    lang, bridge: () => bridge, info: () => info, region: () => apiRegion(), inv: () => inv, rel: () => rel,
+    openRes: (key) => { const r = inv?.res.find((x) => x.key === key); if (!r) return; if (main !== 'inventory' && main !== 'sphere') { kind = ''; setMain('inventory'); } selKey = key; renderInventory(); showRes(r, true); },
+    msg: (t) => msg(t), refresh: () => refresh(),
+    useAccount: (k) => { acctSel.value = k; acctChanged(); },
+    reloadInfo: (recheck) => reloadInfo(recheck),
+  };
+  const logsView = new LogsView($('aws-logs'), ctx);
+  const trailView = new TrailView($('aws-trail'), ctx);
+  const ssmView = new SsmView($('aws-ssm'), ctx);
+  const orgView = new OrgView($('aws-org'), ctx, () => currentAccount());
+  const iamView = new IamView($('aws-iam'), ctx, () => currentAccount(), (r, x, y) => resMenu(r, x, y));
+
+  function msg(text: string) {
+    const m = $('aws-msg');
+    m.textContent = text;
+    if (text) setTimeout(() => { if (m.textContent === text) m.textContent = ''; }, 8000);
+  }
+
+  // ── Region and refresh ──
+  const regionSel = $<HTMLSelectElement>('aws-region');
+  const everySel = $<HTMLSelectElement>('aws-every');
+  // v2: every visitor starts again on manual refresh (the old default could be 1 min)
+  const REGION_KEY = 'aws.region', EVERY_KEY = 'aws.every.v2';
+  /** Auto-refresh waits while you are using the page: a click or a key in the last 2 minutes, a detail open,
+   *  a dialog, or another view than the inventory / sphere / 3D */
+  let lastUse = 0;
+  for (const ev of ['pointerdown', 'keydown', 'wheel']) document.addEventListener(ev, () => { lastUse = Date.now(); }, { passive: true });
+  const busy = () => Date.now() - lastUse < 120e3 || !$('aws-detail').hidden || !!document.querySelector('#aws dialog[open]') || !['inventory', 'sphere', '3d'].includes(main);
+  const regions = () => (regionSel.value === '*' ? info!.regions : [regionSel.value]);
+  const apiRegion = () => (regionSel.value === '*' ? info!.region : regionSel.value);
+
+  function schedule() {
+    clearInterval(timer);
+    let sec = Number(everySel.value);
+    if (sec > 0 && sec < 900 && regionSel.value === '*') { sec = 900; msg(T.everyMin); }
+    if (sec > 0) timer = window.setInterval(() => { if (!document.hidden && !busy()) refresh(); }, sec * 1e3);
+  }
+  everySel.addEventListener('change', () => { localStorage.setItem(EVERY_KEY, everySel.value); schedule(); });
+  regionSel.addEventListener('change', () => { localStorage.setItem(REGION_KEY, regionSel.value); schedule(); refresh(); });
+  $('aws-refresh').addEventListener('click', () => refresh());
+
+  // ── Accounts: one, or the inventory of all of them ("*"); the other views use the focused account, which is the
+  //    one picked, or in "*" the account of the last resource opened ──
+  const acctSel = $<HTMLSelectElement>('aws-acct');
+  const ACCT_KEY = 'aws.account';
+  let base: BridgeInfo | null = null; // the bridge's own answer (info is a copy for the focused account)
+  const okAccts = () => (base?.accounts ?? []).filter((a) => a.ok);
+  const multi = () => acctSel.value === '*' && okAccts().length > 1;
+  function fillAccounts() {
+    const list = base?.accounts ?? [];
+    $('aws-acct-wrap').hidden = list.length < 2 && !base?.assumeRole;
+    const v = acctSel.value || localStorage.getItem(ACCT_KEY) || '';
+    acctSel.innerHTML = list.map((a) => `<option value="${esc(a.key)}" ${a.ok ? '' : 'disabled'} title="${esc(a.ok ? a.arn : a.error)}">${a.readonly ? '🔒 ' : ''}${esc(a.key)}${a.account && a.account !== a.key.split(':')[0] ? ' · ' + esc(a.account) : ''}${a.ok ? '' : ' ✗ ' + T.badAcct}</option>`).join('') +
+      (okAccts().length > 1 ? `<option value="*">${T.allAccts(okAccts().length)}</option>` : '');
+    acctSel.value = v === '*' && okAccts().length > 1 ? '*' : okAccts().some((a) => a.key === v) ? v : base?.default ?? okAccts()[0]?.key ?? '';
+  }
+  /** Calls go to this account from now on; info (header, CLI lines, read-only flag) follows it */
+  function focus(key: string) {
+    const a = (base?.accounts ?? []).find((x) => x.key === key);
+    setAccount(a ? a.key : '');
+    if (!base) return;
+    info = { ...base, account: a?.account ?? base.account, arn: a?.arn ?? base.arn, profile: a ? a.profile || a.via : base.profile, readonly: !!a?.readonly };
+    $('aws-account').textContent = multi() ? `☁ ${T.accounts(okAccts().length)} → ${info.account}` : `☁ ${info.account}`;
+    $('aws-arn').textContent = info.arn;
+    $('aws-mode').innerHTML = [info.profile && esc(info.readonly ? `via ${info.profile}` : `profile ${info.profile}`), info.readonly ? `<b class="text-terminal-yellow">🔒 ${T.ro}</b>` : info.write ? `<b class="text-terminal-yellow">${T.write}</b>` : T.readOnly, info.delete && !info.readonly ? `<b class="text-terminal-red">${T.del}</b>` : '', info.ssm && !info.readonly ? `<b style="color:#ff6bd5">${T.ssm}</b>` : '', info.endpoint && esc(`${T.endpoint} ${info.endpoint}`)].filter(Boolean).join(' · ');
+  }
+  function acctChanged() {
+    localStorage.setItem(ACCT_KEY, acctSel.value);
+    focus(acctSel.value === '*' ? (currentAccount() || base?.default || '') : acctSel.value);
+    $('aws-detail').hidden = true;
+    hist.length = 0;
+    refresh();
+    if (main === 'logs' || main === 'trail' || main === 'ssm' || main === 'org' || main === 'iam') setMain(main);
+  }
+  acctSel.addEventListener('change', acctChanged);
+  async function reloadInfo(recheck = false) {
+    if (!bridge) return;
+    base = await bridgeInfo(bridge, recheck);
+    fillAccounts();
+    focus(acctSel.value === '*' ? (currentAccount() || base.default || '') : acctSel.value);
+  }
+
+  async function refresh() {
+    if (!bridge || !info) return;
+    ctl?.abort();
+    const c = (ctl = new AbortController());
+    const prog = $('aws-progress');
+    try {
+      const accts = multi() ? okAccts() : (base?.accounts ?? []).filter((a) => a.key === currentAccount());
+      const pr = new Map<string, [number, number]>();
+      const parts = await Promise.all((accts.length ? accts : [null]).map((a) => inventory(bridge!, regions(), (d, t) => {
+        pr.set(a?.key ?? '', [d, t]);
+        const s = [...pr.values()].reduce((x, y) => [x[0] + y[0], x[1] + y[1]], [0, 0]);
+        if (ctl === c) prog.textContent = T.loading(s[0], s[1]);
+      }, c.signal, { key: a?.key ?? '', id: a?.account ?? '', prefix: multi() })));
+      if (c.signal.aborted) return;
+      const out: Inventory = parts.length === 1 ? parts[0] : {
+        at: Date.now(), res: parts.flatMap((p) => p.res), hubs: parts.flatMap((p) => p.hubs),
+        errors: parts.flatMap((p, i) => p.errors.map((e) => ({ ...e, src: `${accts[i]!.key} · ${e.src}` }))),
+      };
+      inv = out;
+      rel = new Relations(out);
+      prog.textContent = new Date(out.at).toLocaleTimeString(lang);
+      // in place: same view, filter, selection and scroll; the open detail is redrawn only if it changed
+      const box = $('aws-tbody').closest('div')!;
+      const top = box.scrollTop;
+      renderInventory();
+      box.scrollTop = top;
+      view3d.update({ ...out, res: rowsNow() });
+      tagPicker.refresh();
+      const open = selKey && !$('aws-detail').hidden ? out.res.find((r) => r.key === selKey) : null;
+      if (open && JSON.stringify(open.raw, null, 2) !== detailJson) showRes(open);
+      bridgeInfo(bridge).then((i) => { $('aws-calls').textContent = `· ${T.calls(i.calls ?? 0, i.billed ?? 0)}`; }, () => {});
+    } catch (e) {
+      if (c.signal.aborted) return;
+      if (e instanceof BridgeError && e.status === 401) return disconnect(T.badToken);
+      msg((e as Error).message);
+    }
+  }
+
+  // ── Views ──
+  const filterEl = $<HTMLInputElement>('aws-filter');
+  // Tags: tag:key=a|b tokens in the filter, written by the 🏷 picker from the tags found in the inventory
+  const tagTok = /\S*'[^']*'|\S*"[^"]*"|\S+/g;
+  const tagPicker = new TagPicker($('aws-tags'), filterEl, () => (inv?.res ?? []).filter((r) => !kind || r.kind === kind).map((r) => r.tags), {
+    format: (k, vs) => {
+      const t = `tag:${k}=${vs.join('|')}`;
+      return /[\s'"]/.test(t) ? (t.includes("'") ? `"${t.replace(/"/g, '')}"` : `'${t}'`) : t;
+    },
+    parse: (text) => {
+      const sel = new Map<string, Set<string>>();
+      const rest: string[] = [];
+      for (const tok of text.match(tagTok) ?? []) {
+        const m = tok.replace(/^['"]|['"]$/g, '').match(/^tag:([^=!]+?)=(.*)$/i);
+        if (m) for (const v of m[2].split('|')) (sel.get(m[1]) ?? sel.set(m[1], new Set()).get(m[1])!).add(v);
+        else rest.push(tok);
+      }
+      return { sel, rest: rest.join(' ') };
+    },
+  }, lang);
+  function setMain(v: Main, load = true) {
+    main = v;
+    for (const b of document.querySelectorAll<HTMLButtonElement>('#aws-tabs button')) b.setAttribute('aria-pressed', String(b.dataset.view === v));
+    $('aws-inventory').hidden = v !== 'inventory';
+    $('aws-api').hidden = v !== 'api';
+    $('aws-3d').hidden = v !== '3d';
+    $('aws-sphere').hidden = v !== 'sphere';
+    $('aws-logs').hidden = v !== 'logs';
+    $('aws-trail').hidden = v !== 'trail';
+    $('aws-ssm').hidden = v !== 'ssm';
+    $('aws-org').hidden = v !== 'org';
+    $('aws-iam').hidden = v !== 'iam';
+    if (v !== 'logs') logsView.hide();
+    if (v !== 'trail') trailView.hide();
+    const listy = v === 'inventory' || v === 'sphere' || v === '3d';
+    $('aws-filter-wrap').hidden = !listy;
+    $('aws-tags').hidden = !listy;
+    $('aws-count').hidden = !listy;
+    if (!listy) $('aws-detail').hidden = true;
+    if (v === 'sphere') updateSphere();
+    if (v === '3d') view3d.show(); else view3d.hide();
+    if (v === 'api' && load) loadCatalog();
+    if (load && v === 'logs') logsView.open();
+    if (load && v === 'trail') trailView.open();
+    if (load && v === 'ssm') ssmView.open();
+    if (v === 'org') orgView.open();
+    if (v === 'iam') iamView.open();
+    const h = new URLSearchParams(location.hash.slice(1));
+    h.set('view', v);
+    if (v === 'api' && svc) { h.set('svc', svc); if (op) h.set('op', op); else h.delete('op'); } else { h.delete('svc'); h.delete('op'); }
+    history.replaceState(null, '', `${location.pathname}#${h}`);
+  }
+  $('aws-tabs').addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest('button[data-view]') as HTMLElement | null;
+    if (b) setMain(b.dataset.view as Main);
+  });
+
+  // ── Inventory table ──
+  interface Col { key: string; label: string; get: (r: Res) => string; html?: (r: Res) => string }
+  const st = (r: Res) => `<span class="s-${r.state}">● ${esc(T.states[r.state])}</span>${r.status ? ` <span class="text-terminal-dim">${esc(r.status)}</span>` : ''}`;
+  const COLS: Col[] = [
+    { key: 'account', label: 'ACCOUNT', get: (r) => r.acct ?? '', html: (r) => `<span class="text-terminal-yellow">${esc(r.acct ?? '')}</span>` },
+    { key: 'state', label: 'STATE', get: (r) => r.state, html: st },
+    { key: 'type', label: 'TYPE', get: (r) => r.kind },
+    { key: 'name', label: 'NAME', get: (r) => r.name, html: (r) => `<span class="text-terminal-white">${esc(r.name)}</span>` },
+    { key: 'region', label: 'REGION', get: (r) => r.region },
+    { key: 'info', label: 'INFO', get: (r) => r.info, html: (r) => `<span class="text-terminal-dim">${esc(r.info)}</span>` },
+    { key: 'vpc', label: 'VPC', get: (r) => r.vpc },
+    { key: 'id', label: 'ID', get: (r) => r.id, html: (r) => `<span class="text-terminal-dim">${esc(r.id.length > 70 ? '…' + r.id.slice(-68) : r.id)}</span>` },
+    { key: 'created', label: 'CREATED', get: (r) => r.created.slice(0, 10) },
+  ];
+  const RANK: Record<State, number> = { bad: 0, pending: 1, warn: 2, ok: 3, done: 4, term: 5 };
+  const value = (r: Res, k: string) => (k === 'service' ? r.service : k === 'status' ? r.status : COLS.find((c) => c.key === k)?.get(r) ?? '');
+
+  /** Filter: space-separated criteria, all must match; a|b, !x, col=X (* wildcard), col!=X, 'quoted words' */
+  function matches(r: Res, q: string): boolean {
+    const toks = q.match(/\S*'[^']*'|\S*"[^"]*"|\S+/g) ?? [];
+    const tg = r.tags ?? {};
+    const all = [r.kind, r.name, r.id, r.region, r.info, r.vpc, r.status, r.state, T.states[r.state], r.service, r.acct, r.account, ...Object.entries(tg).map(([k, v]) => `${k}=${v}`)].join(' ').toLowerCase();
+    const glob = (pat: string, v: string) => new RegExp(`^${pat.replace(/[.+?^${}()[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`, 'i').test(v);
+    return toks.every((raw) => {
+      let t = raw;
+      const neg = t.startsWith('!') && !/^!\w*=/.test(t);
+      if (neg) t = t.slice(1);
+      const unq = (s: string) => s.replace(/['"]/g, '');
+      // tag:key (has it), tag:key=a|b (* wildcard), tag:key!=x; keys are case-sensitive
+      const tm = unq(t).match(/^tag:([^=!]+?)(?:(!?=)(.*))?$/i);
+      const m = tm ? null : t.match(/^(\w+)(!?=)(.*)$/);
+      let ok: boolean;
+      if (tm) {
+        const [, k, op, pat] = tm;
+        const has = k in tg;
+        const hit = has && (pat ?? '').split('|').some((p) => glob(p, tg[k]));
+        ok = !op ? has : op === '=' ? hit : !hit;
+      } else if (m) {
+        const v = String(value(r, m[1].toLowerCase()));
+        const hit = unq(m[3]).split('|').some((p) => glob(p, v));
+        ok = m[2] === '=' ? hit : !hit;
+      } else {
+        ok = unq(t).toLowerCase().split('|').some((p) => all.includes(p));
+      }
+      return neg ? !ok : ok;
+    });
+  }
+
+  function rowsNow(): Res[] {
+    const all = inv?.res ?? [];
+    let rows = all.filter((r) => (!kind || r.kind === kind) && matches(r, filterEl.value.trim()));
+    if (sort) {
+      const { col, dir } = sort;
+      rows = [...rows].sort((a, b) => dir * (col === 'state' ? RANK[a.state] - RANK[b.state] : String(value(a, col)).localeCompare(String(value(b, col)), undefined, { numeric: true })));
+    } else rows = [...rows].sort((a, b) => RANK[a.state] - RANK[b.state] || a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name));
+    return rows;
+  }
+
+  const cols = () => (multi() ? COLS : COLS.filter((c) => c.key !== 'account'));
+  function renderInventory() {
+    const all = inv?.res ?? [];
+    const counts = new Map<string, { n: number; bad: number }>();
+    for (const r of all) { const c = counts.get(r.kind) ?? counts.set(r.kind, { n: 0, bad: 0 }).get(r.kind)!; c.n++; if (r.state === 'bad' || r.state === 'warn') c.bad++; }
+    $('aws-kinds').innerHTML = [`<button type="button" class="chip" data-kind="" aria-pressed="${!kind}">${T.all} ${all.length}</button>`,
+      ...[...counts].sort((a, b) => a[0].localeCompare(b[0])).map(([k, c]) => `<button type="button" class="chip" data-kind="${esc(k)}" aria-pressed="${kind === k}">${esc(k)} <span class="text-terminal-dim">${c.n}</span>${c.bad ? ` <span class="s-warn">▲${c.bad}</span>` : ''}</button>`)].join('');
+    const COLS = cols();
+    $('aws-thead').innerHTML = `<tr>${COLS.map((c) => `<th data-col="${c.key}">${c.label}${sort?.col === c.key ? (sort.dir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('')}</tr>`;
+    const rows = rowsNow();
+    $('aws-tbody').innerHTML = rows.length
+      ? rows.map((r) => `<tr data-key="${esc(r.key)}" class="${r.key === selKey || picked.has(r.key) ? 'sel' : ''}">${COLS.map((c) => `<td>${c.html ? c.html(r) : esc(c.get(r))}</td>`).join('')}</tr>`).join('')
+      : `<tr><td colspan="${COLS.length}" class="text-terminal-dim p-3">${inv ? T.empty : T.loading(0, 0)}</td></tr>`;
+    $('aws-count').textContent = T.rows(rows.length, all.length);
+    if (main === 'sphere') updateSphere();
+    const errs = inv?.errors ?? [];
+    const ed = $('aws-errors');
+    ed.hidden = !errs.length;
+    if (errs.length) {
+      ed.querySelector('summary')!.textContent = `⚠ ${T.errors(errs.length)}`;
+      ed.querySelector('ul')!.innerHTML = errs.map((e) => `<li>${esc(e.src)} · ${esc(e.region)} · <span class="text-terminal-yellow">${esc(e.code)}</span> ${esc(e.message.slice(0, 160))}</li>`).join('');
+    }
+  }
+  $('aws-kinds').addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest('button[data-kind]') as HTMLElement | null;
+    if (!b) return;
+    kind = b.dataset.kind!;
+    renderInventory();
+  });
+  $('aws-thead').addEventListener('click', (e) => {
+    const th = (e.target as HTMLElement).closest('th[data-col]') as HTMLElement | null;
+    if (!th) return;
+    const col = th.dataset.col!;
+    sort = sort?.col === col ? (sort.dir > 0 ? { col, dir: -1 } : null) : { col, dir: 1 };
+    renderInventory();
+  });
+  // ⌘/ctrl/shift-click: several resources (bulk actions of the context menu)
+  const picked = new Set<string>();
+  function showPicked() {
+    for (const x of document.querySelectorAll<HTMLElement>('#aws-tbody tr[data-key]')) x.classList.toggle('sel', picked.has(x.dataset.key!) || x.dataset.key === selKey);
+    if (picked.size) msg(T.picked(picked.size));
+  }
+  $('aws-tbody').addEventListener('click', (e) => {
+    const tr = (e.target as HTMLElement).closest('tr[data-key]') as HTMLElement | null;
+    if (!tr) return;
+    if (e.metaKey || e.ctrlKey || e.shiftKey) {
+      const k = tr.dataset.key!;
+      if (!picked.size && selKey && selKey !== k) picked.add(selKey);
+      if (picked.has(k)) picked.delete(k); else picked.add(k);
+      showPicked();
+      return;
+    }
+    picked.clear();
+    selKey = tr.dataset.key!;
+    for (const x of document.querySelectorAll('#aws-tbody tr.sel')) x.classList.remove('sel');
+    tr.classList.add('sel');
+    showRes(inv?.res.find((r) => r.key === selKey) ?? null);
+  });
+  filterEl.addEventListener('input', () => {
+    renderInventory();
+    if (inv) view3d.update({ ...inv, res: rowsNow() });
+    const h = new URLSearchParams(location.hash.slice(1));
+    if (filterEl.value) h.set('q', filterEl.value); else h.delete('q');
+    history.replaceState(null, '', `${location.pathname}#${h}`);
+  });
+
+  // ── Detail: actions, relations (list + graph), JSON ──
+  let detailJson = '';
+  const hist: string[] = [];
+  let curKey = '';
+  let graphOff: (() => void) | null = null;
+  const smallBtn = 'border border-terminal-green/40 text-terminal-green rounded px-2 text-xs hover:bg-terminal-green/10';
+  const dot = (st: State) => `<span class="s-${st}">●</span>`;
+  const managed = (r: Res) => (r.kind === 'ssm managed instance' ? r : r.kind === 'ec2 instance' ? inv?.res.find((x) => x.kind === 'ssm managed instance' && x.id === r.id) : undefined);
+  function logGroupsOf(r: Res): string[] {
+    if (r.kind === 'log group') return [r.name];
+    return (rel?.edges(r.key) ?? []).map((e) => rel!.byKey.get(e.key)!).filter((x) => x?.kind === 'log group').map((x) => x.name).slice(0, 10);
+  }
+
+  function showRes(r: Res | null, push = false) {
+    const d = $('aws-detail');
+    if (!r) { d.hidden = true; return; }
+    if (push && curKey && curKey !== r.key && !d.hidden) hist.push(curKey);
+    curKey = r.key;
+    selKey = r.key;
+    if (multi() && r.acct && r.acct !== currentAccount()) focus(r.acct);
+    d.hidden = false;
+    $('aws-dback').hidden = !hist.length;
+    $('aws-dtitle').textContent = `${multi() && r.acct ? r.acct + ' · ' : ''}${r.kind} · ${r.name} · ${r.region}`;
+    const url = info?.endpoint ? '' : consoleUrl(r);
+    const lgs = logGroupsOf(r);
+    const m = managed(r);
+    $('aws-dacts').innerHTML = [
+      url ? `<a class="text-terminal-cyan underline text-xs" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${T.console}</a>` : '',
+      lgs.length ? `<button type="button" data-act="logs" class="${smallBtn}">${T.logs}${lgs.length > 1 ? ' (' + lgs.length + ')' : ''}</button>` : '',
+      `<button type="button" data-act="trail" class="${smallBtn}">${T.trail}</button>`,
+      m ? `<button type="button" data-act="shell" class="${smallBtn}">${T.shell}</button><button type="button" data-act="cmd" class="${smallBtn}">${T.runCmd}</button>` : '',
+      `<button type="button" data-act="menu" class="${smallBtn} text-terminal-yellow" title="clic droit / a">${T.menu}</button>`,
+      `<button type="button" data-act="api" class="${smallBtn}">${T.apiCall} ${esc(r.src.service)}:${esc(r.src.op)}</button>`,
+      `<button type="button" data-act="copy" class="${smallBtn}">${T.copy}</button>`,
+    ].join('');
+    const acts = actionsFor(r);
+    const wb = $('aws-dwrite');
+    wb.hidden = !acts.length;
+    wb.innerHTML = acts.length ? `<span class="text-terminal-dim">${T.actions}</span>${acts.map((a) => `<button type="button" data-action="${a.id}" class="border border-terminal-yellow/50 text-terminal-yellow rounded px-2 hover:bg-terminal-yellow/10 ${info?.write ? '' : 'opacity-50'}" title="${esc(a.service)}:${esc(a.op)}">${esc(a.label[lang])}</button>`).join('')}${info?.write ? '' : `<span class="text-terminal-dim">· ${T.noWriteHint}</span>`}` : '';
+    detailJson = JSON.stringify(r.raw, null, 2);
+    $('aws-dbody').textContent = detailJson;
+    d.dataset.svc = r.src.service;
+    d.dataset.op = r.src.op;
+    d.dataset.region = regionOf(r);
+    renderRels(r);
+  }
+
+  function renderRels(r: Res) {
+    const box = $('aws-rels');
+    const edges = (rel?.edges(r.key) ?? []).map((e) => ({ ...e, res: rel!.byKey.get(e.key)! })).filter((e) => e.res);
+    const groups = new Map<string, typeof edges>();
+    for (const e of edges) (groups.get(e.res.kind) ?? groups.set(e.res.kind, []).get(e.res.kind)!).push(e);
+    const unknown = rel?.unknownRefs(r.key) ?? [];
+    box.innerHTML = `<p class="text-terminal-dim mb-1">${edges.length ? T.rels(edges.length) : T.noRels}</p>` +
+      [...groups].sort((a, b) => a[0].localeCompare(b[0])).map(([k, l]) => `<div class="mb-1"><b class="text-terminal-yellow">${esc(k)}</b> <span class="text-terminal-dim">${l.length}</span><ul>${l.slice(0, 200).map((e) =>
+        `<li class="rel flex gap-1 px-1 rounded" data-key="${esc(e.key)}">${dot(e.res.state)}<span class="text-terminal-white truncate">${esc(e.res.name)}</span><span class="text-terminal-dim truncate ml-auto pl-2" title="${esc(e.via)}">${e.dir === 'out' ? T.out : T.in} ${esc(e.via.length > 34 ? '…' + e.via.slice(-32) : e.via)}</span></li>`).join('')}</ul></div>`).join('') +
+      (unknown.length ? `<p class="text-terminal-dim mt-2">${T.unknown}</p><ul class="text-terminal-dim">${unknown.slice(0, 60).map((u) => `<li class="truncate" title="${esc(u.via)}">${esc(u.ref)} <span class="opacity-70">· ${esc(u.via)}</span></li>`).join('')}</ul>` : '');
+    graphOff?.();
+    graphOff = null;
+    if (rel) {
+      const tip = $('aws-gtip');
+      graphOff = drawGraph($<HTMLCanvasElement>('aws-graph'), rel, r.key, Number($<HTMLSelectElement>('aws-gdepth').value), (k) => openKey(k), (x, px, py) => {
+        graphHover = x;
+        if (!x) { tip.hidden = true; return; }
+        tip.textContent = resSummary(x);
+        tip.style.left = `${Math.min(px + 12, (tip.parentElement?.clientWidth ?? 300) - 260)}px`;
+        tip.style.top = `${py + 12}px`;
+        tip.hidden = false;
+      });
+    }
+  }
+  function openKey(k: string) {
+    const t = inv?.res.find((x) => x.key === k);
+    if (!t) return;
+    showRes(t, true);
+    for (const x of document.querySelectorAll<HTMLElement>('#aws-tbody tr')) x.classList.toggle('sel', x.dataset.key === k);
+  }
+  $('aws-gdepth-label').textContent = T.depth;
+  $('aws-gdepth').addEventListener('change', () => { const r = inv?.res.find((x) => x.key === curKey); if (r) renderRels(r); });
+  $('aws-rels').addEventListener('click', (e) => {
+    const li = (e.target as HTMLElement).closest('[data-key]') as HTMLElement | null;
+    if (li) openKey(li.dataset.key!);
+  });
+  function back() {
+    const k = hist.pop();
+    const r = k ? inv?.res.find((x) => x.key === k) : null;
+    if (r) showRes(r);
+    $('aws-dback').hidden = !hist.length;
+  }
+  $('aws-dback').addEventListener('click', back);
+  $('aws-dclose').addEventListener('click', () => { $('aws-detail').hidden = true; hist.length = 0; });
+  $('aws-dwrite').addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest('[data-action]') as HTMLElement | null;
+    const r = inv?.res.find((x) => x.key === curKey);
+    if (!b || !r) return;
+    const a = actionsFor(r).find((x) => x.id === b.dataset.action);
+    if (a) runAction(ctx, a, r);
+  });
+  $('aws-dacts').addEventListener('click', async (e) => {
+    const b = (e.target as HTMLElement).closest('button[data-act]') as HTMLElement | null;
+    if (!b) return;
+    const d = $('aws-detail');
+    const r = inv?.res.find((x) => x.key === curKey);
+    if (b.dataset.act === 'copy') { await navigator.clipboard?.writeText(detailJson); msg(''); b.textContent = T.copied; }
+    if (b.dataset.act === 'api') { svc = d.dataset.svc!; op = d.dataset.op!; setMain('api'); }
+    if (!r) return;
+    if (b.dataset.act === 'menu') { const q = b.getBoundingClientRect(); resMenu(r, q.left, q.bottom + 2); return; }
+    if (b.dataset.act === 'logs') { setMain('logs', false); logsView.open({ groups: logGroupsOf(r), region: regionOf(r) }); }
+    if (b.dataset.act === 'trail') { setMain('trail', false); trailView.open({ attr: 'ResourceName', value: r.id.startsWith('arn:') || r.kind === 's3 bucket' || r.kind === 'lambda function' ? r.name : r.id, region: regionOf(r) }); }
+    if (b.dataset.act === 'shell' || b.dataset.act === 'cmd') { setMain('ssm', false); ssmView.open({ target: r.id, region: regionOf(r), tab: b.dataset.act === 'shell' ? 'shell' : 'run' }); }
+  });
+
+  // ── Context menu: right click on a resource anywhere ──
+  const resOf = (k: string | undefined | null) => (k ? inv?.res.find((x) => x.key === k) : undefined);
+  const copy = (t: string) => { navigator.clipboard?.writeText(t); msg(T.copied); };
+  function resMenu(r: Res, x: number, y: number) {
+    let rs = [r];
+    if (picked.has(r.key) && picked.size > 1) {
+      rs = [...picked].map(resOf).filter((v): v is Res => !!v && v.kind === r.kind);
+      if (!rs.length) rs = [r];
+    }
+    const lgs = logGroupsOf(r);
+    const m = managed(r);
+    const top: MenuItem[] = [
+      { label: T.open, run: () => { closeMenu(); ctx.openRes(r.key); } },
+      ...(lgs.length ? [{ label: T.logs, run: () => { closeMenu(); setMain('logs', false); logsView.open({ groups: lgs, region: regionOf(r) }); } }] : []),
+      { label: T.trail, run: () => { closeMenu(); setMain('trail', false); trailView.open({ attr: 'ResourceName', value: r.id.startsWith('arn:') || r.kind === 's3 bucket' || r.kind === 'lambda function' ? r.name : r.id, region: regionOf(r) }); } },
+      ...(m ? [{ label: T.shell, run: () => { closeMenu(); setMain('ssm', false); ssmView.open({ target: r.id, region: regionOf(r), tab: 'shell' }); } },
+        { label: T.runCmd, run: () => { closeMenu(); setMain('ssm', false); ssmView.open({ target: r.id, region: regionOf(r), tab: 'run' }); } }] : []),
+    ];
+    const arn = arnOf(r);
+    const url = info?.endpoint ? '' : consoleUrl(r);
+    const filt = (q: string) => () => { filterEl.value = q; kind = ''; if (main !== 'inventory' && main !== 'sphere') setMain('inventory'); renderInventory(); };
+    const quote = (v: string) => (/\s/.test(v) ? `'${v}'` : v);
+    const bottom: MenuItem[] = [
+      { label: T.copyId, run: () => copy(r.id) },
+      ...(arn && arn !== r.id ? [{ label: T.copyArn, run: () => copy(arn) }] : []),
+      ...(r.name !== r.id ? [{ label: T.copyName, run: () => copy(r.name) }] : []),
+      { label: T.copy, run: () => copy(JSON.stringify(r.raw, null, 2)) },
+      { label: `${T.filterKind} (${r.kind})`, run: filt(`type=${quote(r.kind)}`) },
+      ...(r.vpc ? [{ label: `${T.filterVpc} (${r.vpc})`, run: filt(`vpc=${r.vpc}`) }] : []),
+      ...(url ? [{ label: T.console, href: url, run: () => {} }] : []),
+    ];
+    openMenu(ctx, { openRead: (service, op, params, region) => { svc = service; openOp(service, op, { params, region }); } }, x, y, rs, top, bottom);
+  }
+  $('aws-tbody').addEventListener('contextmenu', (e) => {
+    const tr = (e.target as HTMLElement).closest('tr[data-key]') as HTMLElement | null;
+    const r = resOf(tr?.dataset.key);
+    if (!r) return;
+    e.preventDefault();
+    if (!picked.has(r.key)) { picked.clear(); selKey = r.key; showPicked(); }
+    resMenu(r, e.clientX, e.clientY);
+  });
+  $('aws-rels').addEventListener('contextmenu', (e) => {
+    const r = resOf(((e.target as HTMLElement).closest('[data-key]') as HTMLElement | null)?.dataset.key);
+    if (r) { e.preventDefault(); resMenu(r, e.clientX, e.clientY); }
+  });
+  let graphHover: Res | null = null;
+  $('aws-graph').addEventListener('contextmenu', (e) => {
+    if (graphHover) { e.preventDefault(); resMenu(graphHover, e.clientX, e.clientY); }
+  });
+  let sphereHover: Res | null = null;
+
+  // ── Sphere: one hub per group, resources around it, coloured by state ──
+  type SGroup = 'kind' | 'service' | 'region' | 'vpc' | 'state' | 'account';
+  const COLOR: Record<State, string> = { ok: '#22c55e', warn: '#eab308', bad: '#ef4444', pending: '#f97316', done: '#6b7280', term: '#9ca3af' };
+  const canvas = $<HTMLCanvasElement>('aws-canvas');
+  const tipEl = $('aws-tip'), sinfo = $('aws-sinfo');
+  const groupSel = $<HTMLSelectElement>('aws-groupby');
+  const SG_KEY = 'aws.sphere.group';
+  let sgroup: SGroup = ((g) => (g && g in T.groups ? g : 'kind'))(localStorage.getItem(SG_KEY)) as SGroup;
+  let sphere: SphereGraph | null = null;
+  let sphereSig = '';
+  $('aws-groupby-label').textContent = T.groupBy;
+  groupSel.innerHTML = (Object.keys(T.groups) as SGroup[]).map((g) => `<option value="${g}">${T.groups[g]}</option>`).join('');
+  groupSel.value = sgroup;
+  groupSel.addEventListener('change', () => { sgroup = groupSel.value as SGroup; localStorage.setItem(SG_KEY, sgroup); updateSphere(); });
+  $('aws-sphere-help').textContent = T.sphereHelp;
+  // Legend = state filter: click a state to show only it, several add up, none = all
+  const SS_KEY = 'aws.sphere.states';
+  let sstates = new Set<State>(((): State[] => { try { return JSON.parse(localStorage.getItem(SS_KEY) || '[]'); } catch { return []; } })().filter((x) => x in COLOR));
+  const ALL_TXT = { fr: 'tout afficher', en: 'show all', es: 'mostrar todo' }[lang];
+  $('aws-legend').innerHTML = (Object.keys(COLOR) as State[]).map((s) => `<li><button type="button" data-sstate="${s}" class="flex items-center gap-1 rounded px-1 border border-transparent hover:border-terminal-green/40"><span class="inline-block w-2 h-2 rounded-full" style="background:${COLOR[s]}"></span>${esc(T.states[s])} <span data-scount="${s}" class="text-terminal-dim"></span></button></li>`).join('')
+    + `<li><button type="button" data-sstate="" class="border border-terminal-green/50 text-terminal-green hover:bg-terminal-green/10 rounded px-2 text-xs" hidden>${ALL_TXT}</button></li>`;
+  const paintSStates = (counts?: Record<string, number>) => {
+    for (const b of $('aws-legend').querySelectorAll<HTMLElement>('button[data-sstate]')) {
+      const s = b.dataset.sstate as State | '';
+      if (!s) { b.hidden = !sstates.size; continue; }
+      const on = sstates.has(s);
+      b.setAttribute('aria-pressed', String(on));
+      b.style.opacity = sstates.size && !on ? '0.45' : '';
+      b.style.borderColor = on ? 'rgba(0,255,65,.7)' : '';
+      b.style.background = on ? 'rgba(0,255,65,.12)' : '';
+      const c = b.querySelector('[data-scount]');
+      if (c && counts) c.textContent = counts[s] ? String(counts[s]) : '';
+    }
+  };
+  $('aws-legend').addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest('button[data-sstate]') as HTMLElement | null;
+    if (!b) return;
+    const s = b.dataset.sstate as State | '';
+    if (!s) sstates.clear(); else if (sstates.has(s)) sstates.delete(s); else sstates.add(s);
+    localStorage.setItem(SS_KEY, JSON.stringify([...sstates]));
+    updateSphere();
+  });
+  const sgOf = (r: Res) => sgroup === 'account' ? r.acct || '-' : sgroup === 'kind' ? r.kind : sgroup === 'service' ? r.service : sgroup === 'region' ? r.region : sgroup === 'vpc' ? r.vpc || T.noVpc : T.states[r.state];
+  const resSummary = (r: Res) => [r.name, `${r.acct && multi() ? r.acct + ' · ' : ''}${r.kind} · ${r.region}`, `${T.states[r.state]}${r.status ? ` (${r.status})` : ''}`, r.info, r.id !== r.name ? r.id : ''].filter(Boolean).join('\n');
+
+  function updateSphere() {
+    if (!inv || main !== 'sphere') return;
+    const all = rowsNow();
+    const counts: Record<string, number> = {};
+    for (const r of all) counts[r.state] = (counts[r.state] ?? 0) + 1;
+    paintSStates(counts);
+    const list = sstates.size ? all.filter((r) => sstates.has(r.state)) : all;
+    const n = list.length;
+    const items: SphereItem[] = list.map((r) => ({
+      id: r.key, label: r.name, group: sgOf(r), color: COLOR[r.state],
+      size: n < 80 ? 5 : n < 300 ? 3.6 : 2.6,
+      ring: r.state === 'bad' ? '#ef4444' : r.state === 'warn' ? '#eab308' : undefined,
+      alpha: r.state === 'done' || r.state === 'term' ? 0.55 : 1,
+      data: r,
+    }));
+    const sig = items.map((x) => `${x.id}|${x.group}|${x.color}|${x.size}`).join(';');
+    if (sig === sphereSig && sphere) return;
+    sphereSig = sig;
+    sphere ??= new SphereGraph(canvas, {
+      reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches,
+      hubColor: '#9ca3af',
+      onSelect: sphereSelect,
+      onHover: (sel, x, y) => {
+        sphereHover = sel?.kind === 'item' ? (sel.item.data as Res) : null;
+        if (!sel) { tipEl.hidden = true; return; }
+        tipEl.textContent = sel.kind === 'group' ? `${sel.group} — ${sel.items.length}` : resSummary(sel.item.data as Res);
+        tipEl.style.left = `${Math.max(0, Math.min(x + 14, (tipEl.parentElement?.clientWidth ?? 0) - 280))}px`;
+        tipEl.style.top = `${y + 14}px`;
+        tipEl.hidden = false;
+      },
+    });
+    sphere.setData(items, true);
+    $('aws-sgroups').innerHTML = sphere.groups.map((g) => {
+      const rs = items.filter((x) => x.group === g.name).map((x) => x.data as Res);
+      const bad = rs.filter((r) => r.state === 'bad' || r.state === 'warn').length;
+      return `<li><button type="button" data-group="${esc(g.name)}" class="w-full flex gap-2 text-left px-1 rounded hover:bg-terminal-green/10 text-terminal-white"><span class="flex-1 truncate">${esc(g.name)}</span>${bad ? `<span class="s-warn">▲${bad}</span>` : ''}<span class="text-terminal-dim">${g.count}</span></button></li>`;
+    }).join('');
+  }
+  $('aws-sgroups').addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest('button[data-group]') as HTMLElement | null;
+    if (b) sphere?.focusGroup(b.dataset.group!);
+  });
+  canvas.addEventListener('contextmenu', (e) => {
+    if (sphereHover) { e.preventDefault(); resMenu(sphereHover, e.clientX, e.clientY); }
+  });
+  function sphereSelect(sel: Selection) {
+    if (!sel) { sinfo.hidden = true; $('aws-detail').hidden = true; return; }
+    sinfo.hidden = false;
+    if (sel.kind === 'group') {
+      const rs = sel.items.map((i) => i.data as Res);
+      const c = new Map<State, number>();
+      for (const r of rs) c.set(r.state, (c.get(r.state) ?? 0) + 1);
+      sinfo.textContent = `${sel.group}\n${rs.length} · ${[...c].map(([s, k]) => `${T.states[s]} ${k}`).join(' · ')}`;
+      $('aws-detail').hidden = true;
+      return;
+    }
+    const r = sel.item.data as Res;
+    sinfo.textContent = resSummary(r);
+    selKey = r.key;
+    showRes(r);
+  }
+  sphereFullscreen({
+    canvas, detail: sinfo, lang,
+    title: () => `AWS · ${T.groups[sgroup]}`,
+    order: () => '',
+    sort: (x, y) => { const a = x.data as Res, b = y.data as Res; return RANK[a.state] - RANK[b.state] || a.name.localeCompare(b.name); },
+    row: (it) => {
+      const r = it.data as Res;
+      return { primary: r.name, secondary: `${r.kind} · ${r.region}${r.info ? ' · ' + r.info : ''}`, value: T.states[r.state], valueClass: r.state === 'bad' ? 'text-terminal-red' : r.state === 'warn' ? 'text-terminal-yellow' : 'text-terminal-dim' };
+    },
+  });
+
+  // ── API catalog: every service, its read operations, a call form ──
+  async function loadCatalog() {
+    if (!bridge) return;
+    if (!catalog) {
+      $('aws-svcs').innerHTML = `<li class="text-terminal-dim">…</li>`;
+      try { catalog = await catalogOf(bridge); } catch (e) { msg((e as Error).message); return; }
+    }
+    renderServices();
+    renderOps();
+    if (svc && op) openOp(svc, op);
+    else $('aws-call').innerHTML = `<p class="text-terminal-dim">${T.pickSvc}</p>`;
+  }
+  function renderServices() {
+    const q = $<HTMLInputElement>('aws-svc-q').value.trim().toLowerCase();
+    const list = (catalog ?? []).filter((s) => !q || s.name.includes(q) || s.full.toLowerCase().includes(q));
+    $('aws-svcs').innerHTML = list.map((s) => `<li class="pick ${s.name === svc ? 'on' : ''}" data-svc="${esc(s.name)}" title="${esc(s.full)}"><span class="text-terminal-white">${esc(s.name)}</span> <span class="text-terminal-dim">${s.ops.length}${s.global ? ' · ' + T.global : ''}</span><br><span class="text-terminal-dim">${esc(s.full)}</span></li>`).join('');
+  }
+  function renderOps() {
+    const s = catalog?.find((x) => x.name === svc);
+    if (!s) { $('aws-ops').innerHTML = ''; return; }
+    const q = $<HTMLInputElement>('aws-op-q').value.trim().toLowerCase();
+    $('aws-ops').innerHTML = `<li class="text-terminal-dim mb-1">${T.ops(s.ops.length, s.all)}</li>` + s.ops.filter((o) => !q || o.name.toLowerCase().includes(q)).map((o) =>
+      `<li class="pick ${o.name === op ? 'on' : ''}" data-op="${esc(o.name)}"><span class="${o.kind === 'write' ? 'op-write' : o.kind === 'exec' ? 'op-exec' : o.kind === 'delete' ? 'text-terminal-red' : o.required.length ? 'text-terminal-white' : 'text-terminal-green'}" ${o.kind && o.kind !== 'read' ? `title="${o.kind === 'write' ? T.opWrite : o.kind === 'delete' ? T.opDel : T.opExec}"` : ''}>${o.kind === 'write' ? '✎ ' : o.kind === 'exec' ? '⚡ ' : o.kind === 'delete' ? '🗑 ' : ''}${esc(o.name)}</span>${o.billed ? ` <span class="text-terminal-yellow" title="${T.billed}">$</span>` : ''}${o.required.length ? ` <span class="text-terminal-dim">(${esc(o.required.join(', '))})</span>` : ''}</li>`).join('');
+  }
+  $('aws-svc-q').addEventListener('input', renderServices);
+  $('aws-op-q').addEventListener('input', renderOps);
+  $('aws-svcs').addEventListener('click', (e) => {
+    const li = (e.target as HTMLElement).closest('[data-svc]') as HTMLElement | null;
+    if (!li) return;
+    svc = li.dataset.svc!;
+    op = '';
+    $<HTMLInputElement>('aws-op-q').value = '';
+    renderServices();
+    renderOps();
+    $('aws-call').innerHTML = `<p class="text-terminal-dim">${T.pickSvc}</p>`;
+    setMain('api', false);
+  });
+  $('aws-ops').addEventListener('click', (e) => {
+    const li = (e.target as HTMLElement).closest('[data-op]') as HTMLElement | null;
+    if (li) openOp(svc, li.dataset.op!);
+  });
+
+  function optionalKeys(s: Shape | null): string {
+    if (!s?.members) return '';
+    return Object.entries(s.members).filter(([k]) => !(s.required ?? []).includes(k)).map(([k, v]) => `${k}: ${v.enum ? v.enum.slice(0, 6).join('|') : v.type}`).join(' · ');
+  }
+
+  let detail: OpDetail | null = null;
+  async function openOp(s: string, o: string, pre?: { params: Record<string, unknown>; region: string }) {
+    if (!catalog && bridge) { try { catalog = await catalogOf(bridge); } catch { /* shown below */ } }
+    if (!bridge) return;
+    svc = s; op = o;
+    renderServices(); renderOps();
+    document.querySelector('#aws-svcs .on')?.scrollIntoView({ block: 'nearest' });
+    setMain('api', false);
+    const box = $('aws-call');
+    box.innerHTML = `<p class="text-terminal-dim">…</p>`;
+    try { detail = await opDetail(bridge, s, o); } catch (e) { box.innerHTML = `<p class="text-terminal-red">${esc((e as Error).message)}</p>`; return; }
+    const req = detail.input?.required ?? [];
+    const region = pre?.region ?? ($('aws-detail').dataset.region && $('aws-detail').dataset.svc === s ? $('aws-detail').dataset.region! : apiRegion());
+    const sel = `<select data-region class="bg-black/40 border border-terminal-green/40 rounded px-1 text-xs">${info!.regions.map((r) => `<option ${r === region ? 'selected' : ''}>${r}</option>`).join('')}</select>`;
+    box.innerHTML = `
+      <div class="flex flex-wrap items-baseline gap-2 mb-2"><b class="text-terminal-cyan text-sm">${esc(s)}:${esc(o)}</b>${detail.paged ? `<span class="text-terminal-dim">${T.paged}</span>` : ''}</div>
+      <p class="text-terminal-dim mb-2 max-h-24 overflow-auto">${esc(detail.doc)}</p>
+      <label class="block text-terminal-dim mb-1">${T.params} · ${T.required} ${req.length ? esc(req.join(', ')) : T.none}</label>
+      <textarea data-params rows="5" spellcheck="false" class="w-full bg-black/40 border border-terminal-green/30 rounded p-2 text-terminal-white font-mono text-xs">${esc(JSON.stringify(pre?.params ?? skeleton(detail.input), null, 2))}</textarea>
+      <p class="text-terminal-dim mb-2 break-words">${esc(optionalKeys(detail.input)).slice(0, 900)}</p>
+      <div class="flex flex-wrap items-center gap-2 mb-2">region ${sel}
+        <label class="text-terminal-dim">${T.maxItems} <input data-max type="number" min="1" max="20000" value="${info!.maxItems}" class="w-20 bg-black/40 border border-terminal-green/40 rounded px-1 text-xs" /></label>
+        <button type="button" data-run class="${detail.kind === 'delete' ? 'border-terminal-red text-terminal-red hover:bg-terminal-red/10' : detail.kind === 'write' || detail.kind === 'exec' ? 'border-terminal-yellow text-terminal-yellow hover:bg-terminal-yellow/10' : 'border-terminal-green/50 text-terminal-green hover:bg-terminal-green/10'} border rounded px-3 py-0.5">${detail.kind === 'delete' ? '🗑 ' + T.runDel : detail.kind === 'write' ? '⚠ ' + T.runWrite : detail.kind === 'exec' ? '⚡ ' + T.runExec : '▶ ' + T.run}</button></div>
+      <p class="text-terminal-dim">${T.cli} <code data-cli class="text-terminal-cyan break-all"></code></p>
+      <div data-out class="mt-3"></div>`;
+    const params = box.querySelector<HTMLTextAreaElement>('[data-params]')!;
+    const showCli = () => {
+      try { box.querySelector('[data-cli]')!.textContent = cliLine(s, o, box.querySelector<HTMLSelectElement>('[data-region]')!.value, JSON.parse(params.value || '{}'), info!.profile); } catch { /* typing */ }
+    };
+    params.addEventListener('input', showCli);
+    box.querySelector('[data-region]')!.addEventListener('change', showCli);
+    showCli();
+    box.querySelector('[data-run]')!.addEventListener('click', () => runOp(box));
+    if ((!req.length || pre) && (detail.kind ?? 'read') === 'read') runOp(box);
+  }
+
+  let lastRows: any[] = [];
+  async function runOp(box: HTMLElement) {
+    const out = box.querySelector<HTMLElement>('[data-out]')!;
+    let params: Record<string, unknown>;
+    try { params = JSON.parse(box.querySelector<HTMLTextAreaElement>('[data-params]')!.value || '{}'); }
+    catch (e) { out.innerHTML = `<p class="text-terminal-red">${T.badJson} ${esc((e as Error).message)}</p>`; return; }
+    const region = box.querySelector<HTMLSelectElement>('[data-region]')!.value;
+    const max = Number(box.querySelector<HTMLInputElement>('[data-max]')!.value) || undefined;
+    const kindNow = detail?.kind ?? 'read';
+    out.innerHTML = `<p class="text-terminal-dim">${T.running}</p>`;
+    try {
+      const r = kindNow === 'read' ? await call(bridge!, svc, op, region, params, max)
+        : await confirmCall(ctx, { service: svc, op, region, params, exec: kindNow === 'exec', del: kindNow === 'delete' });
+      if (!r) { out.innerHTML = ''; return; }
+      const f = firstList(r.result);
+      lastRows = f?.rows ?? [];
+      const cols = f ? columnsOf(f.rows) : [];
+      const json = JSON.stringify(r.result, null, 2);
+      out.innerHTML = `
+        <p class="text-terminal-green mb-1">${T.result(f?.rows.length ?? 0, f?.path ?? '', r.ms)}${r.truncated ? ` · <span class="text-terminal-yellow">${T.truncated}</span>` : ''}</p>
+        ${f && cols.length ? `<div class="border border-terminal-green/20 rounded overflow-auto mb-2" style="max-height: 40vh"><table class="w-full text-left text-xs whitespace-nowrap">
+          <thead class="sticky top-0 bg-terminal-bg text-terminal-yellow"><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead>
+          <tbody>${f.rows.slice(0, 2000).map((row, i) => `<tr data-row="${i}">${cols.map((c) => `<td>${esc(cellText(row[c], c).slice(0, 120))}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : ''}
+        <details ${f && cols.length ? '' : 'open'}><summary class="text-terminal-yellow cursor-pointer">${T.raw} (${(json.length / 1024).toFixed(1)} KB)</summary>
+          <pre data-json class="mt-1 p-2 bg-black/40 rounded overflow-auto whitespace-pre-wrap break-all text-terminal-white" style="max-height: 50vh">${esc(json.slice(0, 400000))}</pre></details>`;
+    } catch (e) {
+      const err = e as AwsError;
+      out.innerHTML = `<p class="text-terminal-red">${err.code === 'BridgeDenied' ? T.denied : esc(err.code || String(err.status))}: ${esc(err.message)}</p>`;
+    }
+  }
+  $('aws-call').addEventListener('click', (e) => {
+    const tr = (e.target as HTMLElement).closest('tr[data-row]') as HTMLElement | null;
+    if (!tr) return;
+    const pre = $('aws-call').querySelector<HTMLElement>('[data-json]');
+    const det = pre?.closest('details');
+    if (pre && det) { pre.textContent = JSON.stringify(lastRows[Number(tr.dataset.row)], null, 2); det.open = true; det.scrollIntoView({ block: 'nearest' }); }
+  });
+
+  // ── Keys ──
+  document.addEventListener('keydown', (e) => {
+    if (!bridge || e.ctrlKey || e.metaKey || e.altKey) return;
+    const t = e.target as HTMLElement;
+    if (t.closest('input, textarea, select')) {
+      if (e.key === 'Escape') (t as HTMLInputElement).blur();
+      return;
+    }
+    if (e.key === '1') setMain('inventory');
+    else if (e.key === '2') setMain('api');
+    else if (e.key === '3') setMain('3d');
+    else if (e.key === 'v') setMain('sphere');
+    else if (e.key === '4') setMain('logs');
+    else if (e.key === '5') setMain('trail');
+    else if (e.key === '6') setMain('ssm');
+    else if (e.key === '7') setMain('org');
+    else if (e.key === '8') setMain('iam');
+    else if (e.key === 'Backspace' && !$('aws-detail').hidden && hist.length) back();
+    else if (e.key === 'r') refresh();
+    else if ((e.key === 'a' || e.key === 'ContextMenu') && selKey && (main === 'inventory' || main === 'sphere')) {
+      const r = resOf(selKey);
+      const tr = document.querySelector<HTMLElement>(`#aws-tbody tr[data-key="${CSS.escape(selKey)}"]`)?.getBoundingClientRect();
+      if (r) { e.preventDefault(); resMenu(r, tr ? tr.left + 40 : innerWidth / 3, tr ? tr.bottom : innerHeight / 3); }
+    }
+    else if (e.key === '/' && (main === 'inventory' || main === 'sphere')) { e.preventDefault(); filterEl.focus(); }
+    else if (e.key === 'Escape') { $('aws-detail').hidden = true; hist.length = 0; if (picked.size) { picked.clear(); showPicked(); } }
+    else return;
+  });
+
+  // ── Connection ──
+  const connectEl = $('aws-connect'), appEl = $('aws-app');
+  function showConnect(error = '') {
+    appEl.hidden = true;
+    connectEl.hidden = false;
+    const e = $('aws-connect-error');
+    e.textContent = error;
+    e.hidden = !error;
+  }
+  function disconnect(error = '') {
+    clearInterval(timer);
+    ctl?.abort();
+    saveBridge(null);
+    bridge = null;
+    inv = null;
+    base = null;
+    setAccount('');
+    catalog = null;
+    resetCatalog();
+    closeMenu();
+    view3d.hide();
+    const h = new URLSearchParams(location.hash.slice(1));
+    if (h.has('demo')) { h.delete('demo'); history.replaceState(null, '', location.pathname + (h.toString() ? `#${h}` : '')); }
+    showConnect(error);
+  }
+
+  async function connect(b: Bridge) {
+    bridge = b;
+    try {
+      info = base = await bridgeInfo(b);
+      saveBridge(b);
+      $('aws-demo-banner').hidden = !isDemo(b);
+      connectEl.hidden = true;
+      appEl.hidden = false;
+      acctSel.value = '';
+      fillAccounts();
+      focus(acctSel.value === '*' ? base.default ?? '' : acctSel.value);
+      const saved = localStorage.getItem(REGION_KEY);
+      regionSel.innerHTML = `<option value="*">${T.allRegions} (${info.regions.length})</option>` + info.regions.map((r) => `<option>${r}</option>`).join('');
+      regionSel.value = saved && (saved === '*' || info.regions.includes(saved)) ? saved : info.regions.includes(info.region) ? info.region : '*';
+      const ev = localStorage.getItem(EVERY_KEY);
+      everySel.value = ev !== null && [...everySel.options].some((o) => o.value === ev) ? ev : '0';
+      const q = new URLSearchParams(location.hash.slice(1));
+      filterEl.value = q.get('q') ?? '';
+      svc = q.get('svc') ?? '';
+      op = q.get('op') ?? '';
+      const v = q.get('view') as Main | null;
+      setMain(v && VIEWS.includes(v) ? v : 'inventory');
+      renderInventory();
+      await refresh();
+      schedule();
+    } catch (e) {
+      bridge = null;
+      if (e instanceof BridgeError && e.status === 401) { saveBridge(null); showConnect(T.badToken); }
+      else if (e instanceof BridgeError) showConnect(e.message);
+      else showConnect(fmt(T.unreachable, { a: b.base.replace('http://', '') }));
+    }
+  }
+
+  $('aws-form').addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const addr = $<HTMLInputElement>('aws-addr').value.trim().replace(/^https?:\/\//, '');
+    connect({ base: `http://${addr}`, token: $<HTMLInputElement>('aws-token').value.trim() });
+  });
+  $('aws-disconnect').addEventListener('click', () => disconnect());
+  $('aws-demo-leave').addEventListener('click', (e) => { e.preventDefault(); disconnect(); });
+  // Demo: a fictitious account in the page (also reachable as /aws#demo)
+  $('aws-demo').addEventListener('click', (e) => {
+    e.preventDefault();
+    history.replaceState(null, '', `${location.pathname}#demo`);
+    connect({ base: DEMO_BASE, token: 'demo' });
+  });
+
+  const b0 = loadBridge();
+  if (b0) connect(b0); else showConnect();
+</script>

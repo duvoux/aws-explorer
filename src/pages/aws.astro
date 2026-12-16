@@ -1,0 +1,19 @@
+---
+import Layout from '../layouts/Layout.astro';
+import AwsExplorer from '../components/AwsExplorer.astro';
+---
+
+<Layout lang="fr" title="Compte AWS" description="Gérez votre compte AWS depuis le navigateur : inventaire de toutes les ressources, liens entre elles, toute l’API, CloudWatch Logs en direct, CloudTrail, shell SSM dans vos instances et modifications confirmées, via un petit pont local.">
+  <main data-explorer class="p-4 w-full">
+    <div class="flex justify-between items-center mb-6">
+      <a href="/" class="text-terminal-green hover:text-terminal-blue text-sm">← index</a>
+      <div class="flex gap-2">
+          <a href="/en/aws" class="text-xs border border-terminal-yellow/50 text-terminal-yellow hover:bg-terminal-yellow/10 px-3 py-1 rounded">English</a>
+          <a href="/es/aws" class="text-xs border border-terminal-yellow/50 text-terminal-yellow hover:bg-terminal-yellow/10 px-3 py-1 rounded">Español</a>
+      </div>
+    </div>
+    <h1 class="text-3xl text-terminal-green font-bold mb-2">☁️ Compte AWS</h1>
+    <p class="text-terminal-dim text-sm mb-6">Votre compte AWS, vu et piloté depuis cette page : un inventaire exhaustif (près de 90 types de ressources, du VPC au service ECS, plus toute ressource taguée de n’importe quel service), région par région ou toutes à la fois, avec leur état ; pour chaque ressource, tout ce à quoi elle est liée (interface ↔ subnet ↔ table de routage ↔ VPC, instance ↔ volumes, groupes de sécurité, profil IAM, target groups, service ECS ↔ tâches ↔ interfaces, Lambda ↔ VPC et sources d’événements, load balancer ↔ listeners ↔ target groups ↔ cibles…), en liste cliquable et en graphe ; toutes les opérations de l’API des 400 services AWS, avec un formulaire, le résultat en tableau et l’équivalent AWS CLI ; CloudWatch Logs (recherche, suivi en direct, Logs Insights) ; CloudTrail (qui a fait quoi, sur quelle ressource) ; un shell dans vos instances par SSM Session Manager et Run Command ; une sphère et une vue 3D des ressources ; et plusieurs comptes à la fois (plusieurs profils, ou les comptes de votre AWS Organization en lecture seule par un rôle assumé), avec l’arbre de l’organisation ; une vue identité : qui peut faire quoi (utilisateurs, rôles et qui peut les assumer, groupes, politiques, Identity Center, fournisseurs OIDC/SAML/Cognito), alertes (root, MFA, vieilles clés, accès externes, droits *:*) et simulateur de politiques. En lecture seule par défaut ; avec --write, les modifications (démarrer, arrêter, redimensionner, activer…), chacune confirmée ; avec --delete, les suppressions, en retapant le nom de la ressource. Via un petit pont local : vos identifiants restent sur votre machine et votre navigateur parle à AWS sans passer par ce site.</p>
+    <AwsExplorer lang="fr" />
+  </main>
+</Layout>

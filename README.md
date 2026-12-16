@@ -1,0 +1,111 @@
+# aws-explorer
+
+An AWS console that runs in your browser and talks to your account through a small local bridge. This is
+the code behind [duvoux.net/aws](https://duvoux.net/aws). It is published so you can read it, build it and
+run it yourself.
+
+**Try it without an AWS account:** [duvoux.net/aws#demo](https://duvoux.net/aws#demo). The demo simulates
+an account in your browser. Payments have been failing since last night: find why, and fix it. There are
+also a security group open to the world, an orphan volume, a failed stack, an instance forgotten in another
+region and a few identity problems. Nothing is installed, no bridge is needed, and every change is lost
+when you reload.
+
+![3D view of the demo account: resources grouped by type, coloured by state](docs/screenshots/3d.jpg)
+
+| Inventory | Identity |
+|---|---|
+| ![Inventory of every resource with its state, problems first](docs/screenshots/inventory.jpg) | ![Identity view: users, roles, policies and alerts (no MFA, old keys, anyone can assume a role)](docs/screenshots/identity.jpg) |
+| **CloudWatch Logs** | **Sphere of relations** |
+| ![Log groups, filter patterns and the errors of a failing service](docs/screenshots/logs.jpg) | ![Sphere graph of the resources and the links between them](docs/screenshots/sphere.jpg) |
+
+Screenshots of the demo (fictitious data).
+
+## What it does
+
+- **Inventory** of about 90 resource types, from the VPC to the ECS service, plus every tagged resource of
+  any service, one region or all of them, with a state and the problems first.
+- **Relations**: for each resource, everything it is linked to (interface ↔ subnet ↔ route table ↔ VPC,
+  instance ↔ volumes, security groups, instance profile, target groups, ECS service ↔ tasks, Lambda ↔
+  event sources, load balancer ↔ listeners ↔ target groups ↔ targets…), as a list and as a graph.
+- **The whole API**: every operation of the ~400 AWS services, with a form, the answer as a table and the
+  equivalent AWS CLI command.
+- **CloudWatch Logs**: search with filter patterns, live tail, Logs Insights.
+- **CloudTrail**: who did what, on which resource.
+- **SSM**: a shell in your instances (Session Manager) and Run Command, with `--ssm`.
+- **Identity**: who can do what (users, roles and who can assume them, groups, policies, Identity Center,
+  OIDC/SAML/Cognito providers), alerts (root, MFA, old keys, external access, `*:*` rights) and a policy
+  simulator.
+- **Sphere and 3D views** of the resources (Babylon.js).
+- **Several accounts**: several profiles, or the accounts of your AWS Organization (read-only, through an
+  assumed role), with the organization tree.
+- Changes with `--write` (start, stop, scale, update…), each one confirmed; deletions with `--delete`, by
+  typing the resource's name again.
+
+## Run it
+
+You need Python 3.8+ and boto3 (`pip3 install boto3`), and AWS credentials: a profile, an SSO session or
+a role.
+
+```bash
+aws sso login --profile my-profile                          # if you use SSO
+python3 public/aws/aws-bridge.py --profile my-profile        # read-only
+python3 public/aws/aws-bridge.py --profile my-profile --write --ssm
+python3 public/aws/aws-bridge.py --all-profiles --assume-role OrganizationAccountAccessRole
+python3 public/aws/aws-bridge.py --help
+```
+
+The bridge prints a link with a one-time token. Open it and the page connects. For a second barrier, give
+it a read-only profile: see [SECURITY.md](SECURITY.md#what-you-trust).
+
+### Your own build of the page, without duvoux.net
+
+```bash
+npm install
+npm run build && npm run preview                     # serves the page on http://localhost:4321
+python3 public/aws/aws-bridge.py --no-default-origin --origin http://localhost:4321
+```
+
+`--no-default-origin` makes the bridge refuse https://duvoux.net, so only your build can use it. It prints
+a link to `http://localhost:4321/aws#bridge=…`. The paths are the same as on duvoux.net: `/aws` in French,
+`/en/aws` in English, `/es/aws` in Spanish, and `/en/aws/securite` for the security model.
+
+### Check that the bridge is the one served by duvoux.net
+
+```bash
+curl -s https://duvoux.net/aws/aws-bridge.py | shasum -a 256
+shasum -a 256 public/aws/aws-bridge.py        # also in SHA256SUMS
+```
+
+The page at duvoux.net/aws shows the same fingerprint, and so does [its security page](https://duvoux.net/en/aws/securite).
+
+## Security
+
+See [SECURITY.md](SECURITY.md) for the threat model: what the bridge allows, what it refuses even in
+read-only mode, what it masks, and what duvoux.net can and cannot see.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `public/aws/aws-bridge.py` | The bridge: a single file, Python standard library plus boto3 |
+| `src/components/AwsExplorer.astro` | The page: connection, views, keyboard shortcuts |
+| `src/lib/aws.ts` | Bridge client, inventory, demo switch |
+| `src/lib/awsRelations.ts` | Links between resources |
+| `src/lib/awsMenu.ts`, `awsWrite.ts` | API view (forms, CLI equivalent) and confirmed changes |
+| `src/lib/awsLogs.ts`, `awsTrail.ts`, `awsSsm.ts` | CloudWatch Logs, CloudTrail, SSM shell and Run Command |
+| `src/lib/awsIam.ts`, `awsOrg.ts` | Identity view and organization tree |
+| `src/lib/aws3d.ts`, `k8s3dScene.ts`, `render3d.ts`, `sphereGraph.ts` | 3D and sphere views (shared with the k8s explorer) |
+| `src/lib/awsDemo.ts` | The simulated account of the demo |
+| `scripts/aws-demo-catalog.py` | Writes `public/aws/demo-catalog.json`, the demo's operation catalog, from the bridge's own rules |
+
+On duvoux.net the same files sit inside the site, which is a private repository. They are copied here
+byte for byte, so `public/aws/aws-bridge.py` has the same SHA-256 as the one the site serves. The Kubernetes
+explorer of the same site is at [duvoux/k8s-explorer](https://github.com/duvoux/k8s-explorer).
+
+## Status
+
+This is a personal project, tested on personal accounts and on the demo. It has no automated tests. Issues and pull requests are welcome.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

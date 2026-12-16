@@ -1,0 +1,21 @@
+{
+  "name": "aws-explorer",
+  "type": "module",
+  "version": "1.0.0",
+  "private": true,
+  "description": "An AWS console in the browser: inventory, relations, the whole API, logs, CloudTrail, SSM shell, talking to your account through a small local bridge",
+  "license": "MIT",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview"
+  },
+  "dependencies": {
+    "@astrojs/tailwind": "^6.0.2",
+    "@babylonjs/core": "^8.56.2",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
+    "astro": "^5.7.0",
+    "tailwindcss": "^3.4.17"
+  }
+}
