@@ -57,6 +57,22 @@ python3 public/aws/aws-bridge.py --help
 The bridge prints a link with a one-time token. Open it and the page connects. For a second barrier, give
 it a read-only profile: see [SECURITY.md](SECURITY.md#what-you-trust).
 
+### Standalone executable, no Python to install
+
+Each [release](https://github.com/duvoux/aws-explorer/releases/latest) has the bridge as a single file (Python and boto3 inside)
+for Linux, macOS and Windows, on amd64 and arm64: `aws-bridge-<system>-<arch>`. It takes the same options as
+the script. Each one is built by [the release workflow](.github/workflows/release.yml) from this repository and
+started for real on its system before release ([scripts/smoke-bridge.py](scripts/smoke-bridge.py)).
+
+```bash
+chmod +x aws-bridge-macos-arm64 && ./aws-bridge-macos-arm64 --help
+sha256sum -c SHA256SUMS --ignore-missing                       # from the same release
+gh attestation verify aws-bridge-macos-arm64 --repo duvoux/aws-explorer
+```
+
+The files are not signed. On macOS, run `xattr -d com.apple.quarantine <file>` first (or right click → Open).
+On Windows, SmartScreen asks once: More info → Run anyway.
+
 ### Your own build of the page, without duvoux.net
 
 ```bash
