@@ -63,7 +63,9 @@ every botocore service; `scripts/aws-demo-catalog.py` reuses them for the demo's
 
 ## What costs money
 
-The inventory uses only `List` and `Describe` calls, which are free. Some calls are billed by AWS: Cost
+The inventory makes only `List` and `Describe` calls. Most are free; those of Secrets Manager, KMS, S3, SQS
+and CloudWatch are billed per request by AWS, a few fractions of a cent per inventory (the page counts billed
+calls next to the total). Other calls are billed by AWS: Cost
 Explorer, Logs Insights queries (by volume scanned), Live Tail (by the minute). The page makes them only
 when you ask.
 

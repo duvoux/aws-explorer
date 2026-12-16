@@ -1,0 +1,39 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "AWS Explorer",
+  "version": "1.0.0",
+  "identifier": "net.duvoux.aws-explorer",
+  "build": {
+    "frontendDist": "../dist",
+    "beforeBuildCommand": "npm run build"
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "category": "DeveloperTool",
+    "shortDescription": "AWS console on your desktop: inventory, relations, the whole API, logs, CloudTrail, SSM shell",
+    "license": "MIT",
+    "copyright": "\u00a9 2025-2026 Julien Duvoux",
+    "externalBin": [
+      "binaries/aws-bridge"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "macOS": {
+      "signingIdentity": "-",
+      "minimumSystemVersion": "11.0",
+      "hardenedRuntime": false
+    }
+  }
+}

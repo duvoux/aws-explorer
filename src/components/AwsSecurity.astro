@@ -49,7 +49,7 @@ const C: Record<Props['lang'], { title: string; intro: string; back: string; dem
         'Au script du pont : un seul fichier lisible, bibliothèque standard Python plus boto3. Comparez son empreinte ci-dessous.',
       ] },
       { h: 'Ce qui coûte', list: [
-        'L’inventaire n’utilise que des appels List et Describe, gratuits.',
+        'L’inventaire ne fait que des appels List et Describe. La plupart sont gratuits ; ceux de Secrets Manager, KMS, S3, SQS et CloudWatch sont facturés à la requête par AWS, quelques fractions de centime par inventaire. La page compte les appels facturés à côté du total.',
         'Certains appels sont facturés par AWS : Cost Explorer, les requêtes Logs Insights (au volume lu), le Live Tail (à la minute). La page ne les fait que quand vous les demandez.',
       ] },
       { h: 'Appels vers l’extérieur', list: [
@@ -92,7 +92,7 @@ const C: Record<Props['lang'], { title: string; intro: string; back: string; dem
         'The bridge script. It is one readable file, using the Python standard library plus boto3. Compare its fingerprint below.',
       ] },
       { h: 'What costs money', list: [
-        'The inventory uses only List and Describe calls, which are free.',
+        'The inventory makes only List and Describe calls. Most are free; those of Secrets Manager, KMS, S3, SQS and CloudWatch are billed per request by AWS, a few fractions of a cent per inventory. The page counts billed calls next to the total.',
         'Some calls are billed by AWS: Cost Explorer, Logs Insights queries (by volume scanned), Live Tail (by the minute). The page makes them only when you ask.',
       ] },
       { h: 'Outbound calls', list: [
@@ -135,7 +135,7 @@ const C: Record<Props['lang'], { title: string; intro: string; back: string; dem
         'En el script del puente: un solo archivo legible, con la biblioteca estándar de Python más boto3. Compare su huella más abajo.',
       ] },
       { h: 'Lo que cuesta', list: [
-        'El inventario solo usa llamadas List y Describe, gratuitas.',
+        'El inventario solo hace llamadas List y Describe. La mayoría son gratuitas; las de Secrets Manager, KMS, S3, SQS y CloudWatch las factura AWS por petición, algunas fracciones de céntimo por inventario. La página cuenta las llamadas facturadas junto al total.',
         'Algunas llamadas las factura AWS: Cost Explorer, las consultas de Logs Insights (según el volumen leído), el Live Tail (por minuto). La página solo las hace cuando usted las pide.',
       ] },
       { h: 'Llamadas al exterior', list: [

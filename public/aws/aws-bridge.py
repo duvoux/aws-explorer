@@ -39,7 +39,8 @@ the answers on http://127.0.0.1:<port> to the /aws page only:
     and those accounts stay read-only whatever --write and --ssm say.
 Nothing goes through duvoux.net: the page talks to this bridge from your browser.
 Some calls are billed by AWS (Cost Explorer, Logs Insights, Live Tail…): the page only makes the ones
-you ask for, plus an inventory made of free List / Describe calls.
+you ask for, plus an inventory made of List / Describe calls: free, except those of the services billed per
+request (Secrets Manager, KMS, S3, SQS, CloudWatch: fractions of a cent).
 Stop it with Ctrl+C. Python 3.8+ and boto3 (pip3 install boto3); nothing else.
 """
 
@@ -269,6 +270,8 @@ def parse_args():
                    help="extra allowed page origin, e.g. http://localhost:4321 for `make dev`")
     p.add_argument("--no-default-origin", action="store_true",
                    help="do not allow https://duvoux.net: only the --origin pages (your own build of the page)")
+    p.add_argument("--exit-on-stdin-eof", action="store_true",
+                   help="stop when standard input closes (used by the desktop app, so the bridge never outlives it)")
     return p.parse_args()
 
 
@@ -1020,6 +1023,15 @@ def main():
     sys.stdout.reconfigure(line_buffering=True, errors="replace")
     sys.stderr.reconfigure(errors="replace")
     args = parse_args()
+    if args.exit_on_stdin_eof:  # the app holds our stdin: when it quits or crashes, so do we
+        def watch():
+            try:
+                while sys.stdin.buffer.read(4096):
+                    pass
+            except (OSError, ValueError):
+                pass
+            os._exit(0)
+        threading.Thread(target=watch, daemon=True).start()
     try:
         aws = Aws(args)
     except BotoCoreError as e:  # unknown profile…
