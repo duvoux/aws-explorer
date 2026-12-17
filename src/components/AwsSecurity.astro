@@ -48,6 +48,12 @@ const C: Record<Props['lang'], { title: string; intro: string; back: string; dem
         'À la page que vous ouvrez : une page dont le pont accepte l’origine peut utiliser le pont, dans les limites des options données. Les pages de /aws sont des fichiers statiques sur S3 derrière CloudFront : aucun code côté serveur ne les génère, aucune base de données ni interface ne permet de les modifier, il n’y a donc pas d’application à pirater. Modifier la page demanderait un accès en écriture au compte AWS qui l’héberge, ou une dépendance npm piégée au moment du build. C’est peu probable, mais pas impossible : une page modifiée pourrait alors lire ce que votre pont expose (et modifier, supprimer ou ouvrir un shell avec --write, --delete ou --ssm). Pour écarter ce risque complètement, construisez la page depuis le dépôt public et lancez le pont avec --no-default-origin --origin http://localhost:4321.',
         'Au script du pont : un seul fichier lisible, bibliothèque standard Python plus boto3. Comparez son empreinte ci-dessous.',
       ] },
+      { h: 'L’app de bureau', list: [
+        'L’app AWS Explorer (dépôt public, onglet Releases) embarque la page et le pont, construits par un workflow GitHub depuis le code public, avec une attestation de provenance (gh attestation verify) et les SHA-256.',
+        'Elle lance le pont sur un port libre de 127.0.0.1 et ouvre la page déjà connectée. Le pont n’accepte que l’origine de l’app (pas duvoux.net) et s’arrête avec elle, même après un plantage. La page n’a aucun accès au côté natif de l’app : elle parle au pont en HTTP, comme dans un navigateur.',
+        'Sans option, l’app propose tous les profils de ~/.aws/config, en lecture seule ; les options passées à l’app vont au pont (--profile, --write, --ssm…).',
+        'Elle n’est pas signée par un éditeur Apple ou Microsoft : macOS et Windows demandent une confirmation au premier lancement.',
+      ] },
       { h: 'Ce qui coûte', list: [
         'L’inventaire ne fait que des appels List et Describe. La plupart sont gratuits ; ceux de Secrets Manager, KMS, S3, SQS et CloudWatch sont facturés à la requête par AWS, quelques fractions de centime par inventaire. La page compte les appels facturés à côté du total.',
         'Certains appels sont facturés par AWS : Cost Explorer, les requêtes Logs Insights (au volume lu), le Live Tail (à la minute). La page ne les fait que quand vous les demandez.',
@@ -91,6 +97,12 @@ const C: Record<Props['lang'], { title: string; intro: string; back: string; dem
         'The page you open. A page whose origin the bridge accepts can use the bridge, within the flags you gave it. The /aws pages are static files on S3 behind CloudFront: no server-side code generates them, and no database or interface can change them, so there is no application to break into. Changing the page would take write access to the AWS account that hosts it, or a malicious npm dependency at build time. That is unlikely, but not impossible, and a modified page could then read what your bridge exposes, and change, delete or open shells with --write, --delete or --ssm. To remove that risk entirely, build the page from the public repository and run the bridge with --no-default-origin --origin http://localhost:4321.',
         'The bridge script. It is one readable file, using the Python standard library plus boto3. Compare its fingerprint below.',
       ] },
+      { h: 'The desktop app', list: [
+        'The AWS Explorer app (public repository, Releases tab) carries the page and the bridge, built by a GitHub workflow from the public code, with a build provenance attestation (gh attestation verify) and the SHA-256.',
+        'It starts the bridge on a free port of 127.0.0.1 and opens the page already connected. The bridge accepts only the app\'s origin (not duvoux.net) and stops with the app, even after a crash. The page has no access to the app\'s native side: it talks to the bridge over HTTP, as in a browser.',
+        'With no options the app offers every profile of ~/.aws/config, read-only; options given to the app go to the bridge (--profile, --write, --ssm…).',
+        'It is not signed by an Apple or Microsoft publisher: macOS and Windows ask for a confirmation at first launch.',
+      ] },
       { h: 'What costs money', list: [
         'The inventory makes only List and Describe calls. Most are free; those of Secrets Manager, KMS, S3, SQS and CloudWatch are billed per request by AWS, a few fractions of a cent per inventory. The page counts billed calls next to the total.',
         'Some calls are billed by AWS: Cost Explorer, Logs Insights queries (by volume scanned), Live Tail (by the minute). The page makes them only when you ask.',
@@ -133,6 +145,12 @@ const C: Record<Props['lang'], { title: string; intro: string; back: string; dem
         'Varias cuentas (--profile repetido o --all-profiles): la página puede pasar de una cuenta ofrecida a otra. Con --assume-role también puede abrir las demás cuentas de su organización mediante sts:AssumeRole; esas cuentas siguen en solo lectura, sean cuales sean --write, --delete y --ssm.',
         'En la página que abre: una página cuyo origen acepta el puente puede usarlo, dentro de las opciones dadas. Las páginas de /aws son archivos estáticos en S3 detrás de CloudFront: ningún código del lado del servidor las genera y ninguna base de datos ni interfaz permite modificarlas, así que no hay ninguna aplicación que atacar. Modificar la página exigiría acceso de escritura a la cuenta de AWS que la aloja, o una dependencia npm maliciosa en el momento del build. Es poco probable, pero no imposible: una página modificada podría entonces leer lo que expone su puente (y modificar, borrar o abrir un shell con --write, --delete o --ssm). Para descartar ese riesgo por completo, construya la página desde el repositorio público y lance el puente con --no-default-origin --origin http://localhost:4321.',
         'En el script del puente: un solo archivo legible, con la biblioteca estándar de Python más boto3. Compare su huella más abajo.',
+      ] },
+      { h: 'La app de escritorio', list: [
+        'La app AWS Explorer (repositorio público, pestaña Releases) incluye la página y el puente, construidos por un workflow de GitHub desde el código público, con una atestación de procedencia (gh attestation verify) y los SHA-256.',
+        'Lanza el puente en un puerto libre de 127.0.0.1 y abre la página ya conectada. El puente solo acepta el origen de la app (ya no duvoux.net) y se detiene con ella, incluso tras un fallo. La página no tiene acceso al lado nativo de la app: habla con el puente por HTTP, como en un navegador.',
+        'Sin opciones, la app ofrece todos los perfiles de ~/.aws/config, en solo lectura; las opciones pasadas a la app van al puente (--profile, --write, --ssm…).',
+        'No está firmada por un editor de Apple o Microsoft: macOS y Windows piden una confirmación en el primer arranque.',
       ] },
       { h: 'Lo que cuesta', list: [
         'El inventario solo hace llamadas List y Describe. La mayoría son gratuitas; las de Secrets Manager, KMS, S3, SQS y CloudWatch las factura AWS por petición, algunas fracciones de céntimo por inventario. La página cuenta las llamadas facturadas junto al total.',
