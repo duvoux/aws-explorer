@@ -41,6 +41,35 @@ Screenshots of the demo (fictitious data).
 - Changes with `--write` (start, stop, scale, update…), each one confirmed; deletions with `--delete`, by
   typing the resource's name again.
 
+## Desktop app
+
+**AWS Explorer** is the same explorer in its own window, with the bridge inside: no Python, no terminal, no
+link to copy. Download it from the [latest release](https://github.com/duvoux/aws-explorer/releases/latest):
+
+| System | File |
+|---|---|
+| macOS (Apple Silicon / Intel) | `aws-explorer-macos-arm64.dmg` / `aws-explorer-macos-amd64.dmg` |
+| Windows (x64 / ARM) | `aws-explorer-windows-amd64-setup.exe` / `aws-explorer-windows-arm64-setup.exe` |
+| Linux (x64) | `aws-explorer-linux-amd64.deb` or `aws-explorer-linux-amd64.AppImage` |
+| Linux (ARM) | `aws-explorer-linux-arm64.deb` |
+
+It starts the bridge on a free port of 127.0.0.1 and opens the explorer already connected. With no options
+it offers every profile of `~/.aws/config`, read-only. Options on the app's command line go to the bridge:
+
+```bash
+open -a "AWS Explorer" --args --profile prod --write --ssm          # macOS
+"AWS Explorer.exe" --profile prod --write                            # Windows
+aws-explorer --all-profiles --assume-role OrganizationAccountAccessRole   # Linux
+```
+
+The page gets no access to the app's native side (no Tauri permission): it talks to the bridge over HTTP like
+in a browser, and the bridge accepts only the app's origin. The bridge stops when the app quits, even after
+a crash. If you use AWS SSO, run `aws sso login` before opening the app.
+
+The app is not signed. On macOS, after copying it to Applications: `xattr -cr "/Applications/AWS Explorer.app"`
+(or right click → Open). On Windows, SmartScreen asks once: More info → Run anyway. The code is in
+[src-tauri/](src-tauri/).
+
 ## Run it
 
 You need Python 3.8+ and boto3 (`pip3 install boto3`), and AWS credentials: a profile, an SSO session or
