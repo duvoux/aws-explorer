@@ -16,7 +16,7 @@ const S = {
     connectTitle: 'Connexion à votre compte AWS',
     demoTry: '▶ essayer sans compte AWS', demoNote: 'un compte fictif simulé dans votre navigateur : inventaire, 3D, logs, CloudTrail, IAM, shell, modifications, rien de réel.',
     demoBanner: 'DÉMO — compte fictif, simulé dans votre navigateur. Vos modifications sont perdues au rechargement.',
-    demoFind: 'À trouver : pourquoi les paiements échouent depuis cette nuit (et le réparer), un SSH ouvert au monde, un volume non chiffré rattaché à rien, une stack CloudFormation en échec, une instance oubliée dans une autre région, et côté identités un compte sans MFA, une vieille clé d’accès et un rôle que n’importe qui peut assumer.',
+    demoFind: 'À trouver : pourquoi les paiements échouent depuis cette nuit (et le réparer), un SSH ouvert au monde, un volume non chiffré rattaché à rien, une stack CloudFormation en échec, une instance oubliée dans une autre région, un hôte de l’ALB que son certificat ne couvre pas, un add-on EKS dégradé, et côté identités un compte sans MFA, une vieille clé d’accès et un rôle que n’importe qui peut assumer, et dans Identity Center (⛓ chemins) une personne désactivée dans Entra ID qui garde l’accès administrateur par son groupe.',
     demoLeave: 'quitter la démo',
     step1: 'Téléchargez le pont local', step1b: '(Python 3 et boto3 :', step1c: ') :',
     step2: 'Lancez-le avec le profil voulu (SSO : faites d’abord', step2x: ') :', step2b: 'autre région par défaut :',
@@ -27,13 +27,13 @@ const S = {
     app: 'Sans navigateur ni Python : l’app de bureau AWS Explorer (macOS, Windows, Linux) embarque cette page et le pont, et s’ouvre déjà connectée.',
     appLink: 'Télécharger l’app →',
     browser: 'Chrome demande l’autorisation d’accéder aux appareils du réseau local : acceptez-la. Safari bloque ces connexions.',
-    flags: 'pour modifier vos ressources / ouvrir un shell :', disconnect: 'Déconnecter', sphere: 'sphère', inventory: 'inventaire', api: 'API', logs: 'logs', trail: 'CloudTrail', ssm: 'SSM', org: 'organisation', iam: 'identité', account: 'compte', multi: 'plusieurs comptes :', allRegions: 'toutes les régions', every: 'actualisation', off: 'manuelle', refresh: 'actualiser',
+    flags: 'pour modifier vos ressources / ouvrir un shell :', disconnect: 'Déconnecter', sphere: 'sphère', inventory: 'inventaire', api: 'API', logs: 'logs', trail: 'CloudTrail', ssm: 'SSM', org: 'organisation', iam: 'identité', chain: 'chemins', reach: 'joignabilité', account: 'compte', multi: 'plusieurs comptes :', allRegions: 'toutes les régions', every: 'actualisation', off: 'manuelle', refresh: 'actualiser',
   },
   en: {
     connectTitle: 'Connect to your AWS account',
     demoTry: '▶ try it without an AWS account', demoNote: 'a fictitious account simulated in your browser: inventory, 3D, logs, CloudTrail, IAM, shell, changes, nothing real.',
     demoBanner: 'DEMO — fictitious account, simulated in your browser. Your changes are lost on reload.',
-    demoFind: 'To find: why payments have been failing since last night (and fix it), SSH open to the world, an unencrypted volume attached to nothing, a failed CloudFormation stack, an instance forgotten in another region, and on the identity side a user without MFA, an old access key and a role anyone can assume.',
+    demoFind: 'To find: why payments have been failing since last night (and fix it), SSH open to the world, an unencrypted volume attached to nothing, a failed CloudFormation stack, an instance forgotten in another region, a load balancer host its certificate does not cover, a degraded EKS add-on, and on the identity side a user without MFA, an old access key and a role anyone can assume, and in Identity Center (⛓ paths) someone disabled in Entra ID who keeps administrator access through their group.',
     demoLeave: 'leave the demo',
     step1: 'Download the local bridge', step1b: '(Python 3 and boto3:', step1c: '):',
     step2: 'Run it with the profile you want (SSO: run', step2x: 'first):', step2b: 'other default region:',
@@ -44,13 +44,13 @@ const S = {
     app: 'No browser, no Python: the AWS Explorer desktop app (macOS, Windows, Linux) carries this page and the bridge, and opens already connected.',
     appLink: 'Download the app →',
     browser: 'Chrome asks for permission to access devices on your local network: allow it. Safari blocks these connections.',
-    flags: 'to change your resources / open a shell:', disconnect: 'Disconnect', sphere: 'sphere', inventory: 'inventory', api: 'API', logs: 'logs', trail: 'CloudTrail', ssm: 'SSM', org: 'organization', iam: 'identity', account: 'account', multi: 'several accounts:', allRegions: 'all regions', every: 'refresh', off: 'manual', refresh: 'refresh',
+    flags: 'to change your resources / open a shell:', disconnect: 'Disconnect', sphere: 'sphere', inventory: 'inventory', api: 'API', logs: 'logs', trail: 'CloudTrail', ssm: 'SSM', org: 'organization', iam: 'identity', chain: 'paths', reach: 'reachability', account: 'account', multi: 'several accounts:', allRegions: 'all regions', every: 'refresh', off: 'manual', refresh: 'refresh',
   },
   es: {
     connectTitle: 'Conexión a su cuenta AWS',
     demoTry: '▶ probar sin cuenta AWS', demoNote: 'una cuenta ficticia simulada en su navegador: inventario, 3D, logs, CloudTrail, IAM, shell, cambios, nada real.',
     demoBanner: 'DEMO — cuenta ficticia, simulada en su navegador. Sus cambios se pierden al recargar.',
-    demoFind: 'Por encontrar: por qué los pagos fallan desde anoche (y repararlo), un SSH abierto al mundo, un volumen sin cifrar conectado a nada, una pila de CloudFormation fallida, una instancia olvidada en otra región y, del lado de las identidades, un usuario sin MFA, una clave de acceso antigua y un rol que cualquiera puede asumir.',
+    demoFind: 'Por encontrar: por qué los pagos fallan desde anoche (y repararlo), un SSH abierto al mundo, un volumen sin cifrar conectado a nada, una pila de CloudFormation fallida, una instancia olvidada en otra región, un host del balanceador que su certificado no cubre, un add-on de EKS degradado y, del lado de las identidades, un usuario sin MFA, una clave de acceso antigua y un rol que cualquiera puede asumir, y en Identity Center (⛓ caminos) una persona desactivada en Entra ID que conserva el acceso de administrador por su grupo.',
     demoLeave: 'salir de la demo',
     step1: 'Descargue el puente local', step1b: '(Python 3 y boto3:', step1c: '):',
     step2: 'Ejecútelo con el perfil deseado (SSO: ejecute antes', step2x: '):', step2b: 'otra región por defecto:',
@@ -61,7 +61,7 @@ const S = {
     app: 'Sin navegador ni Python: la app de escritorio AWS Explorer (macOS, Windows, Linux) incluye esta página y el puente, y se abre ya conectada.',
     appLink: 'Descargar la app →',
     browser: 'Chrome pide permiso para acceder a los dispositivos de la red local: acéptelo. Safari bloquea estas conexiones.',
-    flags: 'para modificar sus recursos / abrir un shell:', disconnect: 'Desconectar', sphere: 'esfera', inventory: 'inventario', api: 'API', logs: 'logs', trail: 'CloudTrail', ssm: 'SSM', org: 'organización', iam: 'identidad', account: 'cuenta', multi: 'varias cuentas:', allRegions: 'todas las regiones', every: 'actualización', off: 'manual', refresh: 'actualizar',
+    flags: 'para modificar sus recursos / abrir un shell:', disconnect: 'Desconectar', sphere: 'esfera', inventory: 'inventario', api: 'API', logs: 'logs', trail: 'CloudTrail', ssm: 'SSM', org: 'organización', iam: 'identidad', chain: 'caminos', reach: 'accesibilidad', account: 'cuenta', multi: 'varias cuentas:', allRegions: 'todas las regiones', every: 'actualización', off: 'manual', refresh: 'actualizar',
   },
 }[lang];
 
@@ -122,6 +122,8 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
         <button data-view="ssm" class={btn} type="button" title="6">&gt;_ {S.ssm}</button>
         <button data-view="org" class={btn} type="button" title="7">⌂ {S.org}</button>
         <button data-view="iam" class={btn} type="button" title="8">🪪 {S.iam}</button>
+        <button data-view="chain" class={btn} type="button" title="9">⛓ {S.chain}</button>
+        <button data-view="reach" class={btn} type="button" title="0">⇄ {S.reach}</button>
       </nav>
       <label id="aws-filter-wrap" class="flex items-center gap-1 text-terminal-yellow">/
         <input id="aws-filter" class={`${field} w-80`} placeholder="web|api  !stopped  type=ec2*  state=bad  tag:env=prod" autocomplete="off" spellcheck="false" />
@@ -160,6 +162,8 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
     <div id="aws-trail" hidden></div>
     <div id="aws-ssm" hidden></div>
     <div id="aws-org" hidden></div>
+    <div id="aws-chain" hidden></div>
+    <div id="aws-reach" hidden></div>
     <div id="aws-iam" hidden></div>
 
     <div id="aws-sphere" hidden><div class="grid gap-3 items-start lg:grid-cols-[1fr_18rem]">
@@ -237,6 +241,9 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
   import { TrailView } from '../lib/awsTrail';
   import { SsmView } from '../lib/awsSsm';
   import { OrgView } from '../lib/awsOrg';
+  import { ChainView } from '../lib/awsChain';
+  import { IcProvider } from '../lib/awsSso';
+  import { ReachView } from '../lib/awsReach';
   import { IamView } from '../lib/awsIam';
   import { arnOf, catalogOf, closeMenu, openMenu, resetCatalog, type MenuItem } from '../lib/awsMenu';
   import { SphereGraph, type SphereItem, type Selection } from '../lib/sphereGraph';
@@ -244,8 +251,8 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
   import { TagPicker } from '../lib/tagPicker';
 
   type Lang = 'fr' | 'en' | 'es';
-  type Main = 'inventory' | 'api' | 'sphere' | '3d' | 'logs' | 'trail' | 'ssm' | 'org' | 'iam';
-  const VIEWS: Main[] = ['inventory', 'api', 'sphere', '3d', 'logs', 'trail', 'ssm', 'org', 'iam'];
+  type Main = 'inventory' | 'api' | 'sphere' | '3d' | 'logs' | 'trail' | 'ssm' | 'org' | 'iam' | 'chain' | 'reach';
+  const VIEWS: Main[] = ['inventory', 'api', 'sphere', '3d', 'logs', 'trail', 'ssm', 'org', 'iam', 'chain', 'reach'];
   const L = {
     fr: {
       unreachable: 'Pont injoignable sur {a} : est-il lancé ? (et l’accès au réseau local est-il autorisé dans le navigateur ?)',
@@ -263,7 +270,7 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
       sphereHelp: 'Glisser pour tourner · molette ou +/- pour zoomer · flèches : déplacer · maj+flèches : tourner · 0 : recentrer · clic : détail. Couleur = état, anneau = problème ; cliquez un état pour n’afficher que lui (plusieurs se cumulent). Le filtre et les types choisis dans l’inventaire s’appliquent aussi ici.',
       write: 'écriture (--write)', del: 'suppression (--delete)', ssm: 'shell SSM (--ssm)', calls: (n: number, b: number) => `${n} appels AWS · ${b} facturables`,
       rels: (n: number) => `${n} ressource(s) liée(s)`, noRels: 'Aucune ressource liée dans l’inventaire.', out: '→', in: '←', unknown: 'Hors inventaire (autre région, autre compte, type non listé) :',
-      depth: 'profondeur', logs: '≡ logs', trail: '🕵 CloudTrail', shell: '>_ shell', runCmd: '⚡ commande', actions: 'actions :', noWriteHint: 'lecture seule (pont sans --write)',
+      depth: 'profondeur', chain: 'chemin', logs: '≡ logs', trail: '🕵 CloudTrail', shell: '>_ shell', runCmd: '⚡ commande', actions: 'actions :', noWriteHint: 'lecture seule (pont sans --write)',
       runWrite: 'exécuter (modifie)', runExec: 'exécuter (sur les instances)', opWrite: 'modifie', opExec: 'exécute', opDel: 'supprime (--delete)', runDel: 'supprimer', billed: 'facturé par AWS', everyMin: 'toutes les régions : 15 min au minimum (quotas et appels facturés)',
       menu: '⋯ actions', open: 'ⓘ détail', copyId: 'copier l’ID', copyArn: 'copier l’ARN', copyName: 'copier le nom', filterKind: 'filtrer : ce type', filterVpc: 'filtrer : ce VPC', picked: (n: number) => `${n} sélectionnée(s) · clic droit : actions groupées`,
       allAccts: (n: number) => `tous les comptes (${n})`, accounts: (n: number) => `${n} comptes`, ro: 'lecture seule (rôle assumé)', badAcct: 'session invalide',
@@ -284,7 +291,7 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
       sphereHelp: 'Drag to rotate · wheel or +/- to zoom · arrows: move · shift+arrows: rotate · 0: recenter · click: details. Colour = state, ring = problem; click a state to show only it (several add up). The filter and the types picked in the inventory apply here too.',
       write: 'write (--write)', del: 'delete (--delete)', ssm: 'SSM shell (--ssm)', calls: (n: number, b: number) => `${n} AWS calls · ${b} billed`,
       rels: (n: number) => `${n} linked resource(s)`, noRels: 'No linked resource in the inventory.', out: '→', in: '←', unknown: 'Outside the inventory (other region, other account, type not listed):',
-      depth: 'depth', logs: '≡ logs', trail: '🕵 CloudTrail', shell: '>_ shell', runCmd: '⚡ command', actions: 'actions:', noWriteHint: 'read-only (bridge without --write)',
+      depth: 'depth', chain: 'path', logs: '≡ logs', trail: '🕵 CloudTrail', shell: '>_ shell', runCmd: '⚡ command', actions: 'actions:', noWriteHint: 'read-only (bridge without --write)',
       runWrite: 'run (changes)', runExec: 'run (on instances)', opWrite: 'changes', opExec: 'runs', opDel: 'deletes (--delete)', runDel: 'delete', billed: 'billed by AWS', everyMin: 'all regions: 15 min at least (quotas and billed calls)',
       menu: '⋯ actions', open: 'ⓘ details', copyId: 'copy the ID', copyArn: 'copy the ARN', copyName: 'copy the name', filterKind: 'filter: this type', filterVpc: 'filter: this VPC', picked: (n: number) => `${n} selected · right click: bulk actions`,
       allAccts: (n: number) => `all accounts (${n})`, accounts: (n: number) => `${n} accounts`, ro: 'read-only (assumed role)', badAcct: 'invalid session',
@@ -305,7 +312,7 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
       sphereHelp: 'Arrastrar para girar · rueda o +/- para zoom · flechas: desplazar · mayús+flechas: girar · 0: recentrar · clic: detalle. Color = estado, anillo = problema; haga clic en un estado para ver solo ese (varios se suman). El filtro y los tipos elegidos en el inventario también se aplican aquí.',
       write: 'escritura (--write)', del: 'eliminación (--delete)', ssm: 'shell SSM (--ssm)', calls: (n: number, b: number) => `${n} llamadas AWS · ${b} facturadas`,
       rels: (n: number) => `${n} recurso(s) vinculado(s)`, noRels: 'Ningún recurso vinculado en el inventario.', out: '→', in: '←', unknown: 'Fuera del inventario (otra región, otra cuenta, tipo no listado):',
-      depth: 'profundidad', logs: '≡ logs', trail: '🕵 CloudTrail', shell: '>_ shell', runCmd: '⚡ comando', actions: 'acciones:', noWriteHint: 'solo lectura (puente sin --write)',
+      depth: 'profundidad', chain: 'camino', logs: '≡ logs', trail: '🕵 CloudTrail', shell: '>_ shell', runCmd: '⚡ comando', actions: 'acciones:', noWriteHint: 'solo lectura (puente sin --write)',
       runWrite: 'ejecutar (modifica)', runExec: 'ejecutar (en las instancias)', opWrite: 'modifica', opExec: 'ejecuta', opDel: 'elimina (--delete)', runDel: 'eliminar', billed: 'facturado por AWS', everyMin: 'todas las regiones: 15 min como mínimo (cuotas y llamadas facturadas)',
       menu: '⋯ acciones', open: 'ⓘ detalle', copyId: 'copiar el ID', copyArn: 'copiar el ARN', copyName: 'copiar el nombre', filterKind: 'filtrar: este tipo', filterVpc: 'filtrar: esta VPC', picked: (n: number) => `${n} seleccionado(s) · clic derecho: acciones en grupo`,
       allAccts: (n: number) => `todas las cuentas (${n})`, accounts: (n: number) => `${n} cuentas`, ro: 'solo lectura (rol asumido)', badAcct: 'sesión no válida',
@@ -356,6 +363,15 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
   const ssmView = new SsmView($('aws-ssm'), ctx);
   const orgView = new OrgView($('aws-org'), ctx, () => currentAccount());
   const iamView = new IamView($('aws-iam'), ctx, () => currentAccount(), (r, x, y) => resMenu(r, x, y));
+  const reachView = new ReachView($('aws-reach'), ctx);
+  const chainView = new ChainView($('aws-chain'), ctx, {
+    menu: (r, x, y) => resMenu(r, x, y),
+    logs: (groups, region) => { setMain('logs', false); logsView.open({ groups, region }); },
+    reach: (o) => { setMain('reach', false); reachView.open(o); },
+  });
+  chainView.addProvider(new IcProvider(ctx, () => chainView.reload()));
+  /** the paths view of a resource (detail panel, context menu) */
+  const openChain = (key: string) => { setMain('chain', false); chainView.open(key); };
 
   function msg(text: string) {
     const m = $('aws-msg');
@@ -455,6 +471,8 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
       box.scrollTop = top;
       view3d.update({ ...out, res: rowsNow() });
       tagPicker.refresh();
+      chainView.refreshList();
+      reachView.refreshList();
       const open = selKey && !$('aws-detail').hidden ? out.res.find((r) => r.key === selKey) : null;
       if (open && JSON.stringify(open.raw, null, 2) !== detailJson) showRes(open);
       bridgeInfo(bridge).then((i) => { $('aws-calls').textContent = `· ${T.calls(i.calls ?? 0, i.billed ?? 0)}`; }, () => {});
@@ -497,6 +515,8 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
     $('aws-ssm').hidden = v !== 'ssm';
     $('aws-org').hidden = v !== 'org';
     $('aws-iam').hidden = v !== 'iam';
+    $('aws-chain').hidden = v !== 'chain';
+    $('aws-reach').hidden = v !== 'reach';
     if (v !== 'logs') logsView.hide();
     if (v !== 'trail') trailView.hide();
     const listy = v === 'inventory' || v === 'sphere' || v === '3d';
@@ -512,6 +532,8 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
     if (load && v === 'ssm') ssmView.open();
     if (v === 'org') orgView.open();
     if (v === 'iam') iamView.open();
+    if (v === 'chain' && load) chainView.open();
+    if (v === 'reach' && load) reachView.open();
     const h = new URLSearchParams(location.hash.slice(1));
     h.set('view', v);
     if (v === 'api' && svc) { h.set('svc', svc); if (op) h.set('op', op); else h.delete('op'); } else { h.delete('svc'); h.delete('op'); }
@@ -675,6 +697,7 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
     $('aws-dacts').innerHTML = [
       url ? `<a class="text-terminal-cyan underline text-xs" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${T.console}</a>` : '',
       lgs.length ? `<button type="button" data-act="logs" class="${smallBtn}">${T.logs}${lgs.length > 1 ? ' (' + lgs.length + ')' : ''}</button>` : '',
+      `<button type="button" data-act="chain" class="${smallBtn}">⛓ ${T.chain}</button>`,
       `<button type="button" data-act="trail" class="${smallBtn}">${T.trail}</button>`,
       m ? `<button type="button" data-act="shell" class="${smallBtn}">${T.shell}</button><button type="button" data-act="cmd" class="${smallBtn}">${T.runCmd}</button>` : '',
       `<button type="button" data-act="menu" class="${smallBtn} text-terminal-yellow" title="clic droit / a">${T.menu}</button>`,
@@ -752,6 +775,7 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
     if (b.dataset.act === 'copy') { await navigator.clipboard?.writeText(detailJson); msg(''); b.textContent = T.copied; }
     if (b.dataset.act === 'api') { svc = d.dataset.svc!; op = d.dataset.op!; setMain('api'); }
     if (!r) return;
+    if (b.dataset.act === 'chain') { openChain(r.key); return; }
     if (b.dataset.act === 'menu') { const q = b.getBoundingClientRect(); resMenu(r, q.left, q.bottom + 2); return; }
     if (b.dataset.act === 'logs') { setMain('logs', false); logsView.open({ groups: logGroupsOf(r), region: regionOf(r) }); }
     if (b.dataset.act === 'trail') { setMain('trail', false); trailView.open({ attr: 'ResourceName', value: r.id.startsWith('arn:') || r.kind === 's3 bucket' || r.kind === 'lambda function' ? r.name : r.id, region: regionOf(r) }); }
@@ -771,6 +795,7 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
     const m = managed(r);
     const top: MenuItem[] = [
       { label: T.open, run: () => { closeMenu(); ctx.openRes(r.key); } },
+      { label: `⛓ ${T.chain}`, run: () => { closeMenu(); openChain(r.key); } },
       ...(lgs.length ? [{ label: T.logs, run: () => { closeMenu(); setMain('logs', false); logsView.open({ groups: lgs, region: regionOf(r) }); } }] : []),
       { label: T.trail, run: () => { closeMenu(); setMain('trail', false); trailView.open({ attr: 'ResourceName', value: r.id.startsWith('arn:') || r.kind === 's3 bucket' || r.kind === 'lambda function' ? r.name : r.id, region: regionOf(r) }); } },
       ...(m ? [{ label: T.shell, run: () => { closeMenu(); setMain('ssm', false); ssmView.open({ target: r.id, region: regionOf(r), tab: 'shell' }); } },
@@ -1064,6 +1089,8 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
     else if (e.key === '6') setMain('ssm');
     else if (e.key === '7') setMain('org');
     else if (e.key === '8') setMain('iam');
+    else if (e.key === '9') setMain('chain');
+    else if (e.key === '0') setMain('reach');
     else if (e.key === 'Backspace' && !$('aws-detail').hidden && hist.length) back();
     else if (e.key === 'r') refresh();
     else if ((e.key === 'a' || e.key === 'ContextMenu') && selKey && (main === 'inventory' || main === 'sphere')) {

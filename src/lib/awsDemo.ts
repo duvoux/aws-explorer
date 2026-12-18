@@ -6,7 +6,8 @@
 // What to find (the banner lists it): the payments service fails because its database was stopped during the night
 // (ECS 1/3, unhealthy targets, a 5xx alarm, "connection refused" in the logs, StopDBInstance in CloudTrail); SSH open
 // to the world; an unencrypted volume attached to nothing; a CloudFormation stack rolled back; an instance forgotten in
-// another region; and on the identity side, a console user without MFA, a 400-day-old access key, a role anyone can
+// another region; a load balancer host (admin.example.org) its certificate does not cover; a degraded EKS add-on and
+// no IAM OIDC provider for the cluster; and on the identity side, a console user without MFA, a 400-day-old access key, a role anyone can
 // assume and a "*:*" policy.
 
 type J = any;
@@ -228,6 +229,8 @@ const roles: J[] = [
   // problem: anyone (any AWS account) may assume it, no condition
   { RoleName: 'partner-readonly', trust: { Version: '2012-10-17', Statement: [{ Effect: 'Allow', Principal: { AWS: '*' }, Action: 'sts:AssumeRole' }] }, att: [{ PolicyName: 'ReadOnlyAccess', PolicyArn: RO }], used: null, created: 380 * D },
   { RoleName: 'audit-vendor', trust: { Version: '2012-10-17', Statement: [{ Effect: 'Allow', Principal: { AWS: 'arn:aws:iam::999988887777:root' }, Action: 'sts:AssumeRole', Condition: { StringEquals: { 'sts:ExternalId': 'acme-7731' } } }] }, att: [{ PolicyName: 'SecurityAudit', PolicyArn: 'arn:aws:iam::aws:policy/SecurityAudit' }], used: 30 * D, created: 200 * D },
+  { RoleName: 'AWSReservedSSO_AdministratorAccess_3f1c2a9b8d7e6f50', path: '/aws-reserved/sso.amazonaws.com/eu-west-3/', trust: { Version: '2012-10-17', Statement: [{ Effect: 'Allow', Principal: { Federated: iamArn('saml-provider/AWSSSO_5e1f0c2d3b4a6978_DO_NOT_DELETE') }, Action: ['sts:AssumeRoleWithSAML', 'sts:TagSession'], Condition: { StringEquals: { 'SAML:aud': 'https://signin.aws.amazon.com/saml' } } }] }, att: [{ PolicyName: 'AdministratorAccess', PolicyArn: ADMIN }], used: 2 * D, created: 500 * D },
+  { RoleName: 'AWSReservedSSO_DeveloperAccess_9a8b7c6d5e4f3a21', path: '/aws-reserved/sso.amazonaws.com/eu-west-3/', trust: { Version: '2012-10-17', Statement: [{ Effect: 'Allow', Principal: { Federated: iamArn('saml-provider/AWSSSO_5e1f0c2d3b4a6978_DO_NOT_DELETE') }, Action: ['sts:AssumeRoleWithSAML', 'sts:TagSession'] }] }, att: [{ PolicyName: 'PowerUserAccess', PolicyArn: 'arn:aws:iam::aws:policy/PowerUserAccess' }], used: 3 * 3600 * S, created: 500 * D },
   { RoleName: 'AWSServiceRoleForECS', path: '/aws-service-role/ecs.amazonaws.com/', trust: trustSvc('ecs.amazonaws.com'), att: [{ PolicyName: 'AmazonECSServiceRolePolicy', PolicyArn: 'arn:aws:iam::aws:policy/aws-service-role/AmazonECSServiceRolePolicy' }], used: 2 * MIN, created: 120 * D },
 ];
 const groups: J[] = [
@@ -388,6 +391,97 @@ const stack = (n: string, st: string, created: number, reason = '') => ({
 });
 const policyDoc = (p: J) => p.doc;
 
+const acl = (n: number, egress: boolean, action: string, proto: string, cidr: string, from?: number, to?: number) => ({
+  RuleNumber: n, Egress: egress, RuleAction: action, Protocol: proto, CidrBlock: cidr, ...(from !== undefined ? { PortRange: { From: from, To: to ?? from } } : {}),
+});
+function eksCluster(name: string) {
+  return {
+    name, arn: arn('eks', `cluster/${name}`), version: '1.29', platformVersion: 'eks.12', status: 'ACTIVE', createdAt: ago(420 * D), roleArn: iamArn('role/eks-cluster'),
+    endpoint: 'https://4F1C2D3E5A6B7C8D9E0F1A2B3C4D5E6F.gr7.eu-west-3.eks.amazonaws.com',
+    resourcesVpcConfig: { vpcId: VPC, subnetIds: PRV.map((x) => x.id), securityGroupIds: [], clusterSecurityGroupId: SG.app, endpointPublicAccess: true, endpointPrivateAccess: true, publicAccessCidrs: ['0.0.0.0/0'] },
+    kubernetesNetworkConfig: { serviceIpv4Cidr: '172.20.0.0/16', ipFamily: 'ipv4' }, logging: { clusterLogging: [{ types: ['api', 'audit'], enabled: true }, { types: ['authenticator', 'controllerManager', 'scheduler'], enabled: false }] },
+    identity: { oidc: { issuer: 'https://oidc.eks.eu-west-3.amazonaws.com/id/4F1C2D3E5A6B7C8D9E0F1A2B3C4D5E6F' } }, accessConfig: { authenticationMode: 'API_AND_CONFIG_MAP' },
+    upgradePolicy: { supportType: 'EXTENDED' }, encryptionConfig: [], tags: { app: 'platform' },
+  };
+}
+// Reachability Analyzer (ec2 network insights): an answer worked out from the demo's own security groups and ACLs
+const insightPaths: J[] = [];
+const insightAnalyses: J[] = [];
+function sgsOfTarget(id: string): string[] {
+  const i = insts.find((x) => x.id === id);
+  if (i) return i.sgs;
+  const e = enis().find((x: J) => x.NetworkInterfaceId === id);
+  return e ? (e.Groups ?? []).map((g: J) => g.GroupId) : [];
+}
+function analysisNow(a: J) {
+  if (a.Status !== 'running' || Date.now() < a._done) { const { _done, ...rest } = a; return rest; }
+  const path = insightPaths.find((x) => x.NetworkInsightsPathId === a.NetworkInsightsPathId) ?? {};
+  const src = sgsOfTarget(path.Source), dst = sgsOfTarget(path.Destination), port = Number(path.DestinationPort ?? 0);
+  const g = sgs.find((x) => dst.includes(x.GroupId));
+  const allowed = !g || dst.length === 0 || (g.IpPermissions ?? []).some((r: J) => (r.IpProtocol === '-1' || (port >= r.FromPort && port <= r.ToPort)) && ((r.IpRanges ?? []).some((c: J) => c.CidrIp === '0.0.0.0/0') || (r.UserIdGroupPairs ?? []).some((u: J) => src.includes(u.GroupId))));
+  const mail = port === 25 && !String(path.Destination).startsWith('eni-') && !String(path.Destination).startsWith('i-');
+  Object.assign(a, { Status: 'succeeded', EndDate: iso(Date.now()), NetworkPathFound: allowed && !mail,
+    Explanations: !allowed ? [{ ExplanationCode: 'ENI_SG_RULES_MISMATCH', Direction: 'ingress', Component: { Id: path.Destination }, SecurityGroup: { Id: g.GroupId, Name: g.GroupName }, Port: port, Protocols: [path.Protocol] }]
+      : mail ? [{ ExplanationCode: 'ACL_RULE_DENY', Direction: 'egress', Acl: { Id: 'acl-0a1b2c3d4e5f60902', Name: 'prod-private' }, AclRule: { RuleNumber: 90, RuleAction: 'deny', Egress: true, PortRange: { From: 25, To: 25 } } }] : [],
+    ForwardPathComponents: allowed && !mail ? [{ SequenceNumber: 1, Component: { Id: path.Source } }, { SequenceNumber: 2, Component: { Id: src[0] ?? '' }, SecurityGroupRule: { Direction: 'egress', Cidr: '0.0.0.0/0' } },
+      { SequenceNumber: 3, Component: { Id: 'rtb-0a1b2c3d4e5f60302' }, RouteTableRoute: { DestinationCidr: '10.0.0.0/16', GatewayId: 'local' } }, { SequenceNumber: 4, Component: { Id: dst[0] ?? '' }, SecurityGroupRule: { Direction: 'ingress', SecurityGroupId: src[0] } }, { SequenceNumber: 5, Component: { Id: path.Destination } }] : [] });
+  const { _done, ...rest } = a;
+  return rest;
+}
+
+// ── Identity Center: groups and people pushed by Entra ID (SCIM), permission sets across the organization ──
+// Problems: bob.durand disabled in Entra but still in aws-platform-admins (AdministratorAccess on prod), an
+// auditors group that grants access but is empty, DeveloperAccess not re-provisioned on staging, a direct
+// assignment to a local break-glass user, a Billing assignment to a group deleted since.
+const IC = (() => {
+  const I = 'arn:aws:sso:::instance/ssoins-6804a1b2c3d4e5f6', store = 'd-80671a2b3c', ps = (id: string) => `arn:aws:sso:::permissionSet/ssoins-6804a1b2c3d4e5f6/ps-${id}`;
+  const u = (id: string, name: string, given: string, family: string, title: string, status = 'ENABLED', ext = true, upd = 3) => ({ id, name, given, family, title, status, ext, upd });
+  const users = [
+    u('9067a1b2-0001', 'alice.martin@acme.example', 'Alice', 'Martin', 'Platform lead'),
+    u('9067a1b2-0002', 'bob.durand@acme.example', 'Bob', 'Durand', 'SRE (left the company)', 'DISABLED', true, 1),
+    u('9067a1b2-0003', 'chloe.petit@acme.example', 'Chloé', 'Petit', 'Developer'),
+    u('9067a1b2-0004', 'david.leroy@acme.example', 'David', 'Leroy', 'Developer'),
+    u('9067a1b2-0005', 'emma.roux@acme.example', 'Emma', 'Roux', 'Finance'),
+    u('9067a1b2-0006', 'break-glass', 'Break', 'Glass', 'Emergency access', 'ENABLED', false, 400),
+  ];
+  const groups = [
+    { id: 'a1c2e3f4-g001', name: 'aws-platform-admins', desc: 'Entra ID: AWS platform administrators', ext: '5d1c8e4a-71b2-4f0e-9c3d-2a6b8f1e0d11' },
+    { id: 'a1c2e3f4-g002', name: 'aws-developers', desc: 'Entra ID: product developers', ext: '0f3a9b7c-2e41-4d58-8a6c-7b1e9d2c3f22' },
+    { id: 'a1c2e3f4-g003', name: 'aws-readonly-auditors', desc: 'Entra ID: external auditors', ext: '7e2d4c1b-9a83-4b6f-a5d0-3c8e1f9b2a33' },
+    { id: 'a1c2e3f4-g004', name: 'aws-billing', desc: 'Entra ID: finance team', ext: '3b6f1a9e-5c27-4e8d-b1a4-9d0c7e2f6b44' },
+    { id: 'a1c2e3f4-g005', name: 'oncall-local', desc: 'created by hand in Identity Center', ext: '' },
+  ];
+  const [admins, devs, auditors, billing, oncall] = groups.map((g) => g.id);
+  let n = 0;
+  const mem = (g: string, ...us: string[]) => us.map((x) => ({ id: `m-${g.slice(-4)}-${++n}`, g, u: `9067a1b2-000${x}` }));
+  const members = [...mem(admins, '1', '2'), ...mem(devs, '1', '3', '4', '5'), ...mem(billing, '5'), ...mem(oncall, '4')];
+  const sets = [
+    { arn: ps('1a2b3c4d5e6f7a8b'), name: 'AdministratorAccess', desc: 'Full access', session: 'PT1H', relay: '', managed: ['AdministratorAccess'], inline: '', outdated: [] as string[] },
+    { arn: ps('2b3c4d5e6f7a8b9c'), name: 'DeveloperAccess', desc: 'Power user, no IAM', session: 'PT8H', relay: 'https://eu-west-3.console.aws.amazon.com/ecs/v2/home', managed: ['PowerUserAccess'],
+      inline: JSON.stringify({ Version: '2012-10-17', Statement: [{ Sid: 'NoIam', Effect: 'Deny', Action: ['iam:*', 'organizations:*', 'account:*'], Resource: '*' }] }), outdated: ['210987654321'] },
+    { arn: ps('3c4d5e6f7a8b9c0d'), name: 'ReadOnlyAccess', desc: 'Read only + security audit', session: 'PT4H', relay: '', managed: ['job-function/ViewOnlyAccess', 'SecurityAudit'], inline: '', outdated: [] },
+    { arn: ps('4d5e6f7a8b9c0d1e'), name: 'Billing', desc: 'Billing console', session: 'PT2H', relay: 'https://console.aws.amazon.com/billing/home', managed: ['job-function/Billing'], inline: '', outdated: [] },
+    { arn: ps('5e6f7a8b9c0d1e2f'), name: 'LegacyOps', desc: 'old, to remove', session: 'PT12H', relay: '', managed: ['PowerUserAccess'], inline: '', outdated: [] },
+  ];
+  const [adm, dev, ro, bil] = sets.map((x) => x.arn);
+  const STG = '210987654321', SBX = '345678901234';
+  const a = (acct: string, set: string, type: string, pid: string) => ({ acct, set, type, pid });
+  const asg = [
+    a(ACCOUNT, adm, 'GROUP', admins), a(STG, adm, 'GROUP', admins), a(ACCOUNT, adm, 'USER', '9067a1b2-0006'),
+    a(ACCOUNT, dev, 'GROUP', devs), a(STG, dev, 'GROUP', devs), a(SBX, dev, 'GROUP', devs), a(ACCOUNT, dev, 'GROUP', oncall),
+    a(ACCOUNT, ro, 'GROUP', auditors), a(STG, ro, 'GROUP', auditors),
+    a(ACCOUNT, bil, 'GROUP', billing), a(ACCOUNT, bil, 'GROUP', 'a1c2e3f4-g0ff'),
+  ];
+  return { I, store, issuer: 'https://scim.eu-west-3.amazonaws.com/Xk81bQz2-e4c7-4b19-9f3a/scim/v2', users, groups, members, sets, asg };
+})();
+const icUser = (u: (typeof IC.users)[number]) => ({
+  UserId: u.id, UserName: u.name, IdentityStoreId: IC.store, DisplayName: `${u.given} ${u.family}`, Name: { GivenName: u.given, FamilyName: u.family }, Title: u.title, UserStatus: u.status,
+  Emails: u.name.includes('@') ? [{ Value: u.name, Type: 'work', Primary: true }] : [], ...(u.ext ? { ExternalIds: [{ Issuer: IC.issuer, Id: `${u.id.slice(-4)}e1f2-aad-object-id` }] } : {}),
+  CreatedAt: ago(420 * D), CreatedBy: u.ext ? 'SCIM' : `arn:aws:sts::${ACCOUNT}:assumed-role/AWSReservedSSO_AdministratorAccess_3f1c2a9b8d7e6f50/alice.martin@acme.example`,
+  UpdatedAt: ago(u.upd * D), UpdatedBy: u.ext ? 'SCIM' : '',
+});
+const notFound = (what: string): never => { throw new DemoError(404, 'ResourceNotFoundException', `${what} not found`); };
+
 const H_: Record<string, Handler> = {
   'sts:GetCallerIdentity': () => ({ UserId: 'AIDADEMO0000000DEMO01', Account: ACCOUNT, Arn: ME }),
   // EC2
@@ -435,7 +529,56 @@ const H_: Record<string, Handler> = {
       { ListenerArn: `${ALB.replace(':loadbalancer/', ':listener/')}/9f8e7d6c5b4a3f2e`, LoadBalancerArn: ALB, Port: 80, Protocol: 'HTTP', DefaultActions: [{ Type: 'redirect', RedirectConfig: { Protocol: 'HTTPS', Port: '443', StatusCode: 'HTTP_301' } }] },
     ] : [],
   }),
-  'elbv2:DescribeRules': () => ({ Rules: [{ Priority: '10', Conditions: [{ Field: 'path-pattern', Values: ['/api/payments/*'] }], Actions: [{ Type: 'forward', TargetGroupArn: TG_PAY }] }, { Priority: '20', Conditions: [{ Field: 'path-pattern', Values: ['/api/cart/*'] }], Actions: [{ Type: 'forward', TargetGroupArn: TG_CART }] }, { Priority: 'default', IsDefault: true, Actions: [{ Type: 'forward', TargetGroupArn: TG_WEB }] }] }),
+  'elbv2:DescribeRules': (p) => ({ Rules: String(p.ListenerArn ?? '').endsWith('/9f8e7d6c5b4a3f2e')
+    ? [{ RuleArn: `${ALB.replace(':loadbalancer/', ':listener-rule/')}/9f8e7d6c5b4a3f2e/0`, Priority: 'default', IsDefault: true, Conditions: [], Actions: [{ Type: 'redirect', RedirectConfig: { Protocol: 'HTTPS', Port: '443', Host: '#{host}', Path: '/#{path}', Query: '#{query}', StatusCode: 'HTTP_301' } }] }]
+    : [{ Priority: '10', Conditions: [{ Field: 'path-pattern', Values: ['/api/payments/*'], PathPatternConfig: { Values: ['/api/payments/*'] } }], Actions: [{ Type: 'forward', TargetGroupArn: TG_PAY }] },
+      { Priority: '20', Conditions: [{ Field: 'path-pattern', Values: ['/api/cart/*'], PathPatternConfig: { Values: ['/api/cart/*'] } }], Actions: [{ Type: 'forward', TargetGroupArn: TG_CART }] },
+      // problem: a host the listener's certificate does not cover
+      { Priority: '30', Conditions: [{ Field: 'host-header', Values: ['admin.example.org'], HostHeaderConfig: { Values: ['admin.example.org'] } }], Actions: [{ Type: 'forward', TargetGroupArn: TG_WEB }] },
+      { Priority: '40', Conditions: [{ Field: 'host-header', HostHeaderConfig: { Values: ['api.shop.example.com'] } }, { Field: 'http-request-method', HttpRequestMethodConfig: { Values: ['OPTIONS'] } }], Actions: [{ Type: 'fixed-response', FixedResponseConfig: { StatusCode: '204', ContentType: 'text/plain' } }] },
+      { Priority: 'default', IsDefault: true, Conditions: [], Actions: [{ Type: 'forward', TargetGroupArn: TG_WEB }] }] }),
+  'elbv2:DescribeListenerCertificates': (p) => ({ Certificates: String(p.ListenerArn ?? '').endsWith('/1a2b3c4d5e6f7a8b') ? [{ CertificateArn: CERT, IsDefault: true }] : [] }),
+  'elbv2:DescribeLoadBalancerAttributes': () => ({ Attributes: [{ Key: 'access_logs.s3.enabled', Value: 'true' }, { Key: 'access_logs.s3.bucket', Value: 'acme-shop-logs' }, { Key: 'access_logs.s3.prefix', Value: 'alb' },
+    { Key: 'deletion_protection.enabled', Value: 'true' }, { Key: 'idle_timeout.timeout_seconds', Value: '60' }, { Key: 'routing.http.drop_invalid_header_fields.enabled', Value: 'false' }, { Key: 'load_balancing.cross_zone.enabled', Value: 'true' }] }),
+  'wafv2:GetWebACLForResource': (p) => (p.ResourceArn === ALB ? { WebACL: { Name: 'shop-waf', Id: 'a1b2c3d4-5678-90ab-cdef-111122223333', ARN: arn('wafv2', 'regional/webacl/shop-waf/a1b2c3d4-5678-90ab-cdef-111122223333'), DefaultAction: { Allow: {} },
+    Rules: [{ Name: 'AWSManagedRulesCommonRuleSet', Priority: 0 }, { Name: 'AWSManagedRulesKnownBadInputsRuleSet', Priority: 1 }, { Name: 'rate-limit', Priority: 2 }] } } : {}),
+  'acm:DescribeCertificate': (p) => {
+    const cf = p.CertificateArn === CERT_CF;
+    if (p.CertificateArn !== CERT && !cf) throw new DemoError(400, 'ResourceNotFoundException', `Could not find certificate ${p.CertificateArn}.`);
+    const d = cf ? 'static.shop.example.com' : 'shop.example.com';
+    return { Certificate: { CertificateArn: p.CertificateArn, DomainName: d, SubjectAlternativeNames: cf ? [d] : [d, '*.shop.example.com'], Status: 'ISSUED', Type: 'AMAZON_ISSUED', KeyAlgorithm: 'RSA_2048', Issuer: 'Amazon',
+      NotBefore: ago(cf ? 65 * D : 155 * D), NotAfter: iso(T0 + (cf ? 300 : 210) * D), InUseBy: [cf ? `arn:aws:cloudfront::${ACCOUNT}:distribution/E2DEMO7SHOP1X` : ALB], RenewalEligibility: 'ELIGIBLE', CreatedAt: ago(cf ? 65 * D : 155 * D),
+      DomainValidationOptions: [{ DomainName: d, ValidationStatus: 'SUCCESS', ValidationMethod: 'DNS' }] } };
+  },
+  // Network ACLs: public subnets take the web and SSH, private ones the VPC; outbound mail blocked from the private subnets
+  'ec2:DescribeNetworkAcls': (_p, region) => ({ NetworkAcls: regional(region) ? [
+    { NetworkAclId: 'acl-0a1b2c3d4e5f60901', VpcId: VPC, IsDefault: false, Associations: PUB.map((x, k) => ({ NetworkAclAssociationId: `aclassoc-0pub${k}`, SubnetId: x.id, NetworkAclId: 'acl-0a1b2c3d4e5f60901' })), Tags: tagList({ Name: 'prod-public' }),
+      Entries: [acl(100, false, 'allow', '6', '0.0.0.0/0', 443), acl(110, false, 'allow', '6', '0.0.0.0/0', 80), acl(120, false, 'allow', '6', '0.0.0.0/0', 22), acl(130, false, 'allow', '6', '0.0.0.0/0', 1024, 65535), acl(140, false, 'allow', '-1', '10.0.0.0/16'), acl(32767, false, 'deny', '-1', '0.0.0.0/0'),
+        acl(100, true, 'allow', '-1', '0.0.0.0/0'), acl(32767, true, 'deny', '-1', '0.0.0.0/0')] },
+    { NetworkAclId: 'acl-0a1b2c3d4e5f60902', VpcId: VPC, IsDefault: false, Associations: PRV.map((x, k) => ({ NetworkAclAssociationId: `aclassoc-0prv${k}`, SubnetId: x.id, NetworkAclId: 'acl-0a1b2c3d4e5f60902' })), Tags: tagList({ Name: 'prod-private' }),
+      Entries: [acl(100, false, 'allow', '-1', '10.0.0.0/16'), acl(110, false, 'allow', '6', '0.0.0.0/0', 1024, 65535), acl(120, false, 'allow', '17', '0.0.0.0/0', 1024, 65535), acl(32767, false, 'deny', '-1', '0.0.0.0/0'),
+        acl(90, true, 'deny', '6', '0.0.0.0/0', 25), acl(100, true, 'allow', '-1', '0.0.0.0/0'), acl(32767, true, 'deny', '-1', '0.0.0.0/0')] },
+    { NetworkAclId: 'acl-0a1b2c3d4e5f60903', VpcId: VPC, IsDefault: true, Associations: [], Tags: [], Entries: [acl(100, false, 'allow', '-1', '0.0.0.0/0'), acl(32767, false, 'deny', '-1', '0.0.0.0/0'), acl(100, true, 'allow', '-1', '0.0.0.0/0'), acl(32767, true, 'deny', '-1', '0.0.0.0/0')] },
+  ] : [] }),
+  // EKS: one cluster, in extended support, with an add-on that lost its replicas and no IAM OIDC provider
+  'eks:ListClusters': (_p, region) => ({ clusters: regional(region) ? ['platform'] : [] }),
+  'eks:DescribeCluster': (p) => ({ cluster: eksCluster(p.name) }),
+  'eks:ListNodegroups': () => ({ nodegroups: ['general'] }),
+  'eks:DescribeNodegroup': (p) => ({ nodegroup: { nodegroupName: p.nodegroupName, nodegroupArn: arn('eks', `nodegroup/platform/${p.nodegroupName}/7ac3b2e1-1f2d-4c5b-9a8e-0d1c2b3a4f5e`), clusterName: 'platform', version: '1.29', releaseVersion: '1.29.10-20241225',
+    status: 'ACTIVE', capacityType: 'ON_DEMAND', scalingConfig: { minSize: 2, maxSize: 4, desiredSize: 2 }, instanceTypes: ['t3.large'], subnets: PRV.map((x) => x.id), amiType: 'AL2_x86_64', nodeRole: iamArn('role/eks-node'),
+    resources: { autoScalingGroups: [{ name: 'eks-general-7ac3b2e1' }] }, health: { issues: [] }, createdAt: ago(200 * D) } }),
+  'eks:ListAddons': () => ({ addons: ['vpc-cni', 'coredns', 'kube-proxy', 'aws-ebs-csi-driver'] }),
+  'eks:DescribeAddon': (p) => ({ addon: { addonName: p.addonName, clusterName: 'platform', addonVersion: ({ 'vpc-cni': 'v1.18.3-eksbuild.1', coredns: 'v1.11.1-eksbuild.9', 'kube-proxy': 'v1.29.3-eksbuild.2', 'aws-ebs-csi-driver': 'v1.31.0-eksbuild.1' } as J)[p.addonName],
+    status: p.addonName === 'aws-ebs-csi-driver' ? 'DEGRADED' : 'ACTIVE', health: { issues: p.addonName === 'aws-ebs-csi-driver' ? [{ code: 'InsufficientNumberOfReplicas', message: 'The add-on is unhealthy because it doesn\'t have the desired number of replicas.', resourceIds: ['ebs-csi-controller'] }] : [] } } }),
+  'eks:ListInsights': () => ({ insights: [
+    { id: 'b3c1d2e4-1111-4a5b-8c9d-000000000001', name: 'Deprecated APIs removed in Kubernetes v1.30', category: 'UPGRADE_READINESS', kubernetesVersion: '1.30', insightStatus: { status: 'WARNING', reason: 'Deprecated API usage detected within last 30 days and your cluster is on Kubernetes v1.29.' } },
+    { id: 'b3c1d2e4-1111-4a5b-8c9d-000000000002', name: 'Kubelet version skew', category: 'UPGRADE_READINESS', kubernetesVersion: '1.30', insightStatus: { status: 'PASSING', reason: 'Node kubelet versions match the cluster control plane version.' } },
+  ] }),
+  'eks:ListFargateProfiles': () => ({ fargateProfileNames: [] }),
+  'eks:ListAccessEntries': () => ({ accessEntries: [iamArn('role/eks-node'), iamArn('role/ci-deploy'), ME] }),
+  // Reachability Analyzer: the paths and analyses made from the page
+  'ec2:DescribeNetworkInsightsPaths': () => ({ NetworkInsightsPaths: insightPaths }),
+  'ec2:DescribeNetworkInsightsAnalyses': (p) => ({ NetworkInsightsAnalyses: insightAnalyses.filter((a) => !p.NetworkInsightsAnalysisIds || p.NetworkInsightsAnalysisIds.includes(a.NetworkInsightsAnalysisId)).map(analysisNow) }),
   'elbv2:DescribeTargetHealth': (p) => ({ TargetHealthDescriptions: targetHealth(p.TargetGroupArn) }),
   'autoscaling:DescribeAutoScalingGroups': (_p, region) => ({
     AutoScalingGroups: regional(region) ? [{
@@ -570,6 +713,19 @@ const H_: Record<string, Handler> = {
   'cloudfront:ListDistributions': () => ({ DistributionList: { Quantity: 1, Items: [{ Id: 'E2DEMO7SHOP1X', ARN: `arn:aws:cloudfront::${ACCOUNT}:distribution/E2DEMO7SHOP1X`, DomainName: 'd1a2b3c4d5e6f7.cloudfront.net', Status: 'Deployed', Enabled: true, PriceClass: 'PriceClass_100', Aliases: { Quantity: 1, Items: ['static.shop.example.com'] }, Origins: { Quantity: 1, Items: [{ Id: 'assets', DomainName: 'acme-shop-assets.s3.eu-west-3.amazonaws.com' }] }, ViewerCertificate: { ACMCertificateArn: CERT_CF } }] } }),
   'route53:ListHostedZones': () => ({ HostedZones: [{ Id: '/hostedzone/Z0DEMO1234567890', Name: 'shop.example.com.', ResourceRecordSetCount: 14, Config: { PrivateZone: false } }] }),
   'route53:ListHealthChecks': () => ({ HealthChecks: [] }),
+  'route53:ListResourceRecordSets': () => {
+    const alias = (n: string, dns: string, zone: string) => ({ Name: n, Type: 'A', AliasTarget: { HostedZoneId: zone, DNSName: dns, EvaluateTargetHealth: true } });
+    const albDns = `dualstack.shop-alb-1234567890.${REGION}.elb.amazonaws.com.`;
+    return { ResourceRecordSets: [
+      { Name: 'shop.example.com.', Type: 'NS', TTL: 172800, ResourceRecords: [{ Value: 'ns-1.awsdns-01.org.' }, { Value: 'ns-2.awsdns-02.co.uk.' }] },
+      { Name: 'shop.example.com.', Type: 'SOA', TTL: 900, ResourceRecords: [{ Value: 'ns-1.awsdns-01.org. awsdns-hostmaster.amazon.com. 1 7200 900 1209600 86400' }] },
+      alias('shop.example.com.', albDns, 'Z3Q77PNBQS71R4'), alias('api.shop.example.com.', albDns, 'Z3Q77PNBQS71R4'),
+      { Name: 'www.shop.example.com.', Type: 'CNAME', TTL: 300, ResourceRecords: [{ Value: 'shop.example.com' }] },
+      alias('static.shop.example.com.', 'd1a2b3c4d5e6f7.cloudfront.net.', 'Z2FDTNDATAQYW2'),
+      { Name: 'bastion.shop.example.com.', Type: 'A', TTL: 300, ResourceRecords: [{ Value: '15.237.88.41' }] },
+      { Name: '_3c1d6a42.shop.example.com.', Type: 'CNAME', TTL: 300, ResourceRecords: [{ Value: '_9f8e7d6c.acm-validations.aws.' }] },
+    ] };
+  },
   'iam:ListUsers': () => ({ Users: users.map((u) => ({ UserName: u.UserName, Arn: userArn(u.UserName), CreateDate: ago(u.created), Path: '/', ...(u.console !== undefined ? { PasswordLastUsed: ago(u.console) } : {}) })) }),
   'iam:ListRoles': () => ({ Roles: roles.map((r) => ({ RoleName: r.RoleName, Arn: roleArn(r), Path: r.path ?? '/', CreateDate: ago(r.created), AssumeRolePolicyDocument: doc(r.trust), RoleLastUsed: r.used === null ? {} : { LastUsedDate: ago(r.used) } })) }),
   'iam:ListInstanceProfiles': () => ({ InstanceProfiles: [{ InstanceProfileName: 'shop-web', Arn: iamArn('instance-profile/shop-web'), CreateDate: ago(400 * D), Roles: [{ RoleName: 'shop-web', Arn: iamArn('role/shop-web') }] }] }),
@@ -595,7 +751,25 @@ const H_: Record<string, Handler> = {
     const admin = /user\/(ci-deploy|jdoe|demo)$/.test(who);
     return { EvaluationResults: (p.ActionNames ?? []).map((a: string) => ({ EvalActionName: a, EvalResourceName: (p.ResourceArns ?? ['*'])[0], EvalDecision: admin || (/role\/partner-readonly$/.test(who) && /:(Get|List|Describe)/.test(a)) ? 'allowed' : 'implicitDeny', MatchedStatements: admin ? [{ SourcePolicyId: who.includes('ci-deploy') ? 'ops-full' : 'AdministratorAccess', SourcePolicyType: 'IAM Policy' }] : [] })) };
   },
-  'sso-admin:ListInstances': () => ({ Instances: [] }),
+  'sso-admin:ListInstances': (_p, region) => ({ Instances: region === REGION ? [{ InstanceArn: IC.I, IdentityStoreId: IC.store, Name: 'acme', OwnerAccountId: ACCOUNT, Status: 'ACTIVE', CreatedDate: ago(500 * D) }] : [] }),
+  'sso-admin:DescribeInstance': () => ({ InstanceArn: IC.I, IdentityStoreId: IC.store, Name: 'acme', OwnerAccountId: ACCOUNT, Status: 'ACTIVE', CreatedDate: ago(500 * D) }),
+  'identitystore:ListUsers': () => ({ Users: IC.users.map(icUser) }),
+  'identitystore:DescribeUser': (p) => icUser(IC.users.find((u) => u.id === p.UserId) ?? notFound('User')),
+  'identitystore:ListGroups': () => ({ Groups: IC.groups.map((g) => ({ GroupId: g.id, DisplayName: g.name, Description: g.desc, IdentityStoreId: IC.store, ...(g.ext ? { ExternalIds: [{ Issuer: IC.issuer, Id: g.ext }] } : {}), CreatedAt: ago(400 * D), UpdatedAt: ago(g.ext ? 2 * D : 300 * D) })) }),
+  'identitystore:ListGroupMemberships': (p) => ({ GroupMemberships: IC.members.filter((m) => m.g === p.GroupId).map((m) => ({ IdentityStoreId: IC.store, MembershipId: m.id, GroupId: m.g, MemberId: { UserId: m.u } })) }),
+  'sso-admin:ListPermissionSets': () => ({ PermissionSets: IC.sets.map((x) => x.arn) }),
+  'sso-admin:DescribePermissionSet': (p) => { const x = IC.sets.find((y) => y.arn === p.PermissionSetArn) ?? notFound('PermissionSet'); return { PermissionSet: { Name: x.name, PermissionSetArn: x.arn, Description: x.desc, SessionDuration: x.session, CreatedDate: ago(450 * D), ...(x.relay ? { RelayState: x.relay } : {}) } }; },
+  'sso-admin:ListAccountsForProvisionedPermissionSet': (p) => {
+    const x = IC.sets.find((y) => y.arn === p.PermissionSetArn);
+    const l = [...new Set(IC.asg.filter((a) => a.set === p.PermissionSetArn).map((a) => a.acct))];
+    return { AccountIds: p.ProvisioningStatus === 'LATEST_PERMISSION_SET_NOT_PROVISIONED' ? l.filter((a) => x?.outdated.includes(a)) : l };
+  },
+  'sso-admin:ListAccountAssignments': (p) => ({ AccountAssignments: IC.asg.filter((a) => a.acct === p.AccountId && a.set === p.PermissionSetArn).map((a) => ({ AccountId: a.acct, PermissionSetArn: a.set, PrincipalType: a.type, PrincipalId: a.pid })) }),
+  'sso-admin:ListManagedPoliciesInPermissionSet': (p) => ({ AttachedManagedPolicies: (IC.sets.find((y) => y.arn === p.PermissionSetArn)?.managed ?? []).map((n) => ({ Name: n, Arn: `arn:aws:iam::aws:policy/${n}` })) }),
+  'sso-admin:ListCustomerManagedPolicyReferencesInPermissionSet': (p) => ({ CustomerManagedPolicyReferences: IC.sets.find((y) => y.arn === p.PermissionSetArn)?.name === 'DeveloperAccess' ? [{ Name: 'shop-deploy', Path: '/' }] : [] }),
+  'sso-admin:GetInlinePolicyForPermissionSet': (p) => ({ InlinePolicy: IC.sets.find((y) => y.arn === p.PermissionSetArn)?.inline ?? '' }),
+  'sso-admin:GetPermissionsBoundaryForPermissionSet': (p) => { if (IC.sets.find((y) => y.arn === p.PermissionSetArn)?.name !== 'DeveloperAccess') throw new DemoError(404, 'ResourceNotFoundException', 'No permissions boundary'); return { PermissionsBoundary: { ManagedPolicyArn: 'arn:aws:iam::aws:policy/PowerUserAccess' } }; },
+  'organizations:ListAccounts': () => ({ Accounts: [[ACCOUNT, 'acme-shop', 'ACTIVE'], ['210987654321', 'acme-shop-staging', 'ACTIVE'], ['345678901234', 'sandbox-alice', 'ACTIVE'], ['456789012345', 'sandbox-old', 'SUSPENDED']].map(([Id, Name, Status]) => ({ Id, Name, Status, Email: `aws+${Name}@example.com`, Arn: `arn:aws:organizations::${ACCOUNT}:account/o-demo1a2b3c/${Id}` })) }),
   'accessanalyzer:ListAnalyzers': () => ({ analyzers: [] }),
   'organizations:DescribeOrganization': () => ({ Organization: { Id: 'o-demo1a2b3c', Arn: `arn:aws:organizations::${ACCOUNT}:organization/o-demo1a2b3c`, MasterAccountId: ACCOUNT, MasterAccountEmail: 'aws@example.com', FeatureSet: 'ALL' } }),
   'organizations:ListRoots': () => ({ Roots: [{ Id: 'r-de01', Arn: `arn:aws:organizations::${ACCOUNT}:root/o-demo1a2b3c/r-de01`, Name: 'Root', PolicyTypes: [{ Type: 'SERVICE_CONTROL_POLICY', Status: 'ENABLED' }] }] }),
@@ -633,6 +807,50 @@ type Writer = (p: J, region: string) => J;
 const sgOf = (id: string) => { const g = sgs.find((x) => x.GroupId === id); if (!g) throw new DemoError(400, 'InvalidGroup.NotFound', `The security group '${id}' does not exist`); return g; };
 const sameRule = (a: J, b: J) => a.IpProtocol === b.IpProtocol && (a.FromPort ?? -1) === (b.FromPort ?? -1) && (a.ToPort ?? -1) === (b.ToPort ?? -1);
 const W: Record<string, Writer> = {
+  'sso-admin:CreateAccountAssignment': (p) => {
+    if (!IC.sets.some((x) => x.arn === p.PermissionSetArn)) notFound('PermissionSet');
+    if (!(p.PrincipalType === 'GROUP' ? IC.groups : IC.users).some((x) => x.id === p.PrincipalId)) throw new DemoError(400, 'ValidationException', `${p.PrincipalType} ${p.PrincipalId} does not exist in the identity store`);
+    if (!/^\d{12}$/.test(String(p.TargetId))) throw new DemoError(400, 'ValidationException', 'TargetId must be a 12-digit account id');
+    if (!IC.asg.some((a) => a.acct === p.TargetId && a.set === p.PermissionSetArn && a.pid === p.PrincipalId)) IC.asg.push({ acct: p.TargetId, set: p.PermissionSetArn, type: p.PrincipalType, pid: p.PrincipalId });
+    return { AccountAssignmentCreationStatus: { Status: 'SUCCEEDED', RequestId: crypto.randomUUID(), TargetId: p.TargetId, TargetType: 'AWS_ACCOUNT', PermissionSetArn: p.PermissionSetArn, PrincipalType: p.PrincipalType, PrincipalId: p.PrincipalId } };
+  },
+  'sso-admin:DeleteAccountAssignment': (p) => {
+    const i = IC.asg.findIndex((a) => a.acct === p.TargetId && a.set === p.PermissionSetArn && a.pid === p.PrincipalId);
+    if (i < 0) notFound('AccountAssignment');
+    IC.asg.splice(i, 1);
+    return { AccountAssignmentDeletionStatus: { Status: 'SUCCEEDED', RequestId: crypto.randomUUID(), TargetId: p.TargetId, PermissionSetArn: p.PermissionSetArn, PrincipalType: p.PrincipalType, PrincipalId: p.PrincipalId } };
+  },
+  'sso-admin:ProvisionPermissionSet': (p) => {
+    const x = IC.sets.find((y) => y.arn === p.PermissionSetArn) ?? notFound('PermissionSet');
+    x.outdated = p.TargetType === 'AWS_ACCOUNT' ? x.outdated.filter((a) => a !== p.TargetId) : [];
+    return { PermissionSetProvisioningStatus: { Status: 'SUCCEEDED', RequestId: crypto.randomUUID(), PermissionSetArn: x.arn } };
+  },
+  'identitystore:CreateGroupMembership': (p) => {
+    const u = IC.users.find((x) => x.id === p.MemberId?.UserId);
+    if (!u) throw new DemoError(400, 'ValidationException', `user ${p.MemberId?.UserId} does not exist`);
+    if (!IC.groups.some((g) => g.id === p.GroupId)) notFound('Group');
+    if (IC.members.some((m) => m.g === p.GroupId && m.u === u.id)) throw new DemoError(409, 'ConflictException', 'Member already exists in the group');
+    const id = `m-${crypto.randomUUID()}`;
+    IC.members.push({ id, g: p.GroupId, u: u.id });
+    return { MembershipId: id, IdentityStoreId: IC.store };
+  },
+  'identitystore:DeleteGroupMembership': (p) => {
+    const i = IC.members.findIndex((m) => m.id === p.MembershipId);
+    if (i < 0) notFound('GroupMembership');
+    IC.members.splice(i, 1);
+    return {};
+  },
+  'ec2:CreateNetworkInsightsPath': (p) => {
+    const x = { NetworkInsightsPathId: `nip-0${(insightPaths.length + 1).toString(16).padStart(16, 'a')}`, NetworkInsightsPathArn: '', CreatedDate: iso(Date.now()), Source: p.Source, Destination: p.Destination, Protocol: p.Protocol, DestinationPort: p.DestinationPort, DestinationIp: p.DestinationIp, Tags: p.TagSpecifications?.[0]?.Tags ?? [] };
+    x.NetworkInsightsPathArn = arn('ec2', `network-insights-path/${x.NetworkInsightsPathId}`);
+    insightPaths.push(x);
+    return { NetworkInsightsPath: x };
+  },
+  'ec2:StartNetworkInsightsAnalysis': (p) => {
+    const a = { NetworkInsightsAnalysisId: `nia-0${(insightAnalyses.length + 1).toString(16).padStart(16, 'b')}`, NetworkInsightsPathId: p.NetworkInsightsPathId, StartDate: iso(Date.now()), Status: 'running', _done: Date.now() + 4 * S };
+    insightAnalyses.push(a);
+    return { NetworkInsightsAnalysis: analysisNow(a) };
+  },
   'rds:StartDBInstance': (p) => {
     if (p.DBInstanceIdentifier !== 'orders-db') throw new DemoError(400, 'InvalidDBInstanceState', 'Instance analytics-db is not stopped, cannot be started.');
     if (dbStatus() !== 'stopped') throw new DemoError(400, 'InvalidDBInstanceState', `Instance orders-db is not stopped, cannot be started.`);
