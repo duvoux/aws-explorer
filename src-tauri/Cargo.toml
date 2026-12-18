@@ -1,6 +1,6 @@
 [package]
 name = "aws-explorer"
-version = "1.4.0"
+version = "1.5.0"
 description = "AWS Explorer: the /aws explorer of duvoux.net as a desktop app, with its bridge inside"
 license = "MIT"
 edition = "2021"
