@@ -482,6 +482,77 @@ const icUser = (u: (typeof IC.users)[number]) => ({
 });
 const notFound = (what: string): never => { throw new DemoError(404, 'ResourceNotFoundException', `${what} not found`); };
 
+// ── Billing: what each demo resource costs per day (USD), so every Cost Explorer grouping adds up the same ──
+interface CostLine { svc: string; region: string; usage: string; d: number; acct?: string; res?: string; tags?: Record<string, string>; from?: number }
+const EC2C = 'Amazon Elastic Compute Cloud - Compute', EC2O = 'EC2 - Other', STAGING = '210987654321';
+const SPIKE = 9; // days ago: the NAT gateway moved 160 GB in a day (the anomaly)
+const prod = { env: 'prod', app: 'shop' };
+const COSTS: CostLine[] = [
+  { svc: EC2C, region: REGION, usage: 'EUW3-BoxUsage:t3.small', d: 0.53, res: insts[0].id, tags: prod },
+  { svc: EC2C, region: REGION, usage: 'EUW3-BoxUsage:t3.small', d: 0.53, res: insts[1].id, tags: prod },
+  { svc: EC2C, region: REGION, usage: 'EUW3-BoxUsage:t2.micro', d: 0.32, res: insts[2].id, tags: prod },
+  // forgotten for months in another region: the biggest spender
+  { svc: EC2C, region: OTHER, usage: 'EU-BoxUsage:m5.2xlarge', d: 10.75, res: insts[4].id, tags: { env: 'test' } },
+  { svc: EC2O, region: REGION, usage: 'EUW3-NatGateway-Hours', d: 1.25, res: arn('ec2', `natgateway/${NAT}`), tags: prod },
+  { svc: EC2O, region: REGION, usage: 'EUW3-NatGateway-Bytes', d: 0.21, res: arn('ec2', `natgateway/${NAT}`), tags: prod },
+  { svc: EC2O, region: REGION, usage: 'EUW3-EBS:VolumeUsage.gp3', d: 0.93, tags: prod },
+  { svc: EC2O, region: OTHER, usage: 'EU-EBS:VolumeUsage.gp2', d: 0.67, res: insts[4].id, tags: { env: 'test' } },
+  { svc: 'Amazon Elastic Load Balancing', region: REGION, usage: 'EUW3-LoadBalancerUsage', d: 0.68, res: ALB, tags: prod },
+  { svc: 'Amazon Relational Database Service', region: REGION, usage: 'EUW3-InstanceUsage:db.t4g.medium', d: 1.78, res: arn('rds', 'db:orders-db'), tags: prod },
+  { svc: 'Amazon Relational Database Service', region: REGION, usage: 'EUW3-InstanceUsage:db.t3.medium', d: 1.92, res: arn('rds', 'db:analytics-db'), tags: { env: 'prod', app: 'reporting' } },
+  { svc: 'Amazon Relational Database Service', region: REGION, usage: 'EUW3-RDS:GP2-Storage', d: 0.88, res: arn('rds', 'db:analytics-db'), tags: { env: 'prod', app: 'reporting' } },
+  { svc: 'Amazon Elastic Container Service', region: REGION, usage: 'EUW3-Fargate-vCPU-Hours:perCPU', d: 1.15, res: CLUSTER, tags: prod },
+  { svc: 'Amazon Elastic Container Service for Kubernetes', region: REGION, usage: 'EUW3-AmazonEKS-Hours:perCluster', d: 2.40, res: arn('eks', 'cluster/platform'), tags: { env: 'prod', app: 'platform' }, from: T0 - 24 * D },
+  { svc: 'AWS Lambda', region: REGION, usage: 'EUW3-Lambda-GB-Second', d: 0.06, res: arn('lambda', 'function:thumbnailer'), tags: prod },
+  { svc: 'AWS Lambda', region: REGION, usage: 'EUW3-Request', d: 0.01, res: arn('lambda', 'function:order-events'), tags: prod },
+  { svc: 'Amazon Simple Storage Service', region: REGION, usage: 'EUW3-TimedStorage-ByteHrs', d: 0.14, res: 'acme-shop-assets', tags: prod },
+  { svc: 'Amazon Simple Storage Service', region: REGION, usage: 'EUW3-TimedStorage-ByteHrs', d: 0.09, res: 'acme-shop-logs' },
+  { svc: 'Amazon Simple Storage Service', region: OTHER, usage: 'EU-TimedStorage-ByteHrs', d: 0.21, res: 'acme-legacy-exports' },
+  { svc: 'Amazon CloudFront', region: 'global', usage: 'EU-DataTransfer-Out-Bytes', d: 0.11, res: `arn:aws:cloudfront::${ACCOUNT}:distribution/E2DEMO7SHOP1X`, tags: prod },
+  { svc: 'Amazon DynamoDB', region: REGION, usage: 'EUW3-ReadRequestUnits', d: 0.05, res: arn('dynamodb', 'table/shop-sessions'), tags: prod },
+  { svc: 'AmazonCloudWatch', region: REGION, usage: 'EUW3-CW:MetricMonitorUsage', d: 0.32 },
+  { svc: 'Amazon Route 53', region: 'global', usage: 'HostedZone', d: 0.033 },
+  { svc: 'AWS Secrets Manager', region: REGION, usage: 'EUW3-AWSSecretsManager-Secrets', d: 0.013 },
+  { svc: 'AWS Key Management Service', region: 'us-east-1', usage: 'USE1-KMS-Keys', d: 0.033 },
+  { svc: EC2C, region: REGION, usage: 'EUW3-BoxUsage:t3.medium', d: 1.0, acct: STAGING, tags: { env: 'staging', app: 'shop' } },
+  { svc: 'Amazon Relational Database Service', region: REGION, usage: 'EUW3-InstanceUsage:db.t4g.small', d: 0.89, acct: STAGING, tags: { env: 'staging', app: 'shop' } },
+];
+for (const l of COSTS) l.acct ??= ACCOUNT;
+const day0 = (t: number) => { const d = new Date(t); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()); };
+/** cost of the lines kept by f on the day starting at t (today: the hours so far) */
+function dayCost(t: number, f: (l: CostLine) => boolean, each?: (l: CostLine, v: number) => void) {
+  const n = Math.round(t / D), part = t >= day0(T0) ? Math.max(0.05, (T0 - day0(T0)) / D) : 1;
+  let sum = 0;
+  COSTS.forEach((l, i) => {
+    if (!f(l) || (l.from && t + D < l.from)) return;
+    let v = l.d * (1 + 0.09 * Math.sin(n * 1.7 + i)) * part;
+    if (l.usage === 'EUW3-NatGateway-Bytes' && n === Math.round(day0(T0) / D) - SPIKE) v = 14.8;
+    sum += v; each?.(l, v);
+  });
+  return sum;
+}
+function costAndUsage(p: J) {
+  const a = Date.parse(p.TimePeriod.Start), b = Math.min(Date.parse(p.TimePeriod.End), day0(T0) + D);
+  const g = p.GroupBy?.[0];
+  const only = p.Filter?.Dimensions?.Key === 'SERVICE' ? new Set<string>(p.Filter.Dimensions.Values) : null;
+  const keep = (l: CostLine) => !only || only.has(l.svc);
+  const keyOf = (l: CostLine): string | null => {
+    if (!g) return '';
+    if (g.Type === 'TAG') return `${g.Key}$${l.tags?.[g.Key] ?? ''}`;
+    return ({ SERVICE: l.svc, REGION: l.region, LINKED_ACCOUNT: l.acct, USAGE_TYPE: l.usage, RESOURCE_ID: l.res ?? null } as Record<string, string | null | undefined>)[g.Key] ?? null;
+  };
+  const periods: [number, number][] = [];
+  if (p.Granularity === 'DAILY') for (let t = a; t < b; t += D) periods.push([t, t + D]);
+  else for (let t = a; t < b;) { const d = new Date(t), e = Math.min(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1), b); periods.push([t, e]); t = e; }
+  const money = (v: number) => ({ UnblendedCost: { Amount: v.toFixed(6), Unit: 'USD' } });
+  return { GroupDefinitions: p.GroupBy ?? [], ResultsByTime: periods.map(([s, e]) => {
+    const by = new Map<string, number>();
+    let tot = 0;
+    for (let t = s; t < e; t += D) tot += dayCost(t, keep, (l, v) => { const k = keyOf(l); if (k !== null) by.set(k, (by.get(k) ?? 0) + v); });
+    return { TimePeriod: { Start: iso(s).slice(0, 10), End: iso(e).slice(0, 10) }, Total: g ? {} : money(tot), Groups: g ? [...by].map(([k, v]) => ({ Keys: [k], Metrics: money(v) })) : [], Estimated: e > day0(T0) };
+  }) };
+}
+
 const H_: Record<string, Handler> = {
   'sts:GetCallerIdentity': () => ({ UserId: 'AIDADEMO0000000DEMO01', Account: ACCOUNT, Arn: ME }),
   // EC2
@@ -493,10 +564,40 @@ const H_: Record<string, Handler> = {
   },
   'ec2:DescribeInstanceStatus': (_p, region) => ({ InstanceStatuses: insts.filter((i) => i.region === region && i.state === 'running').map((i) => ({ InstanceId: i.id, AvailabilityZone: i.az, InstanceState: { Name: 'running' }, InstanceStatus: { Status: 'ok' }, SystemStatus: { Status: 'ok' } })) }),
   'ec2:DescribeVolumes': (p, region) => ({ Volumes: vols.filter((v) => v.region === region && (!p.VolumeIds || p.VolumeIds.includes(v.VolumeId))).map(({ region: _r, ...v }) => v) }),
-  'ec2:DescribeVpcs': (_p, region) => ({
-    Vpcs: region === REGION ? [{ VpcId: VPC, CidrBlock: '10.0.0.0/16', State: 'available', IsDefault: false, InstanceTenancy: 'default', Tags: tagList({ Name: 'prod' }) }, { VpcId: VPC_DEF, CidrBlock: '172.31.0.0/16', State: 'available', IsDefault: true, Tags: [] }]
-      : region === OTHER ? [{ VpcId: 'vpc-0de1f2a3b4c5d6e70', CidrBlock: '172.31.0.0/16', State: 'available', IsDefault: true, Tags: [] }] : [],
+  'ec2:DescribeVpcs': (p, region) => ({
+    Vpcs: (region === REGION ? [{ VpcId: VPC, CidrBlock: '10.0.0.0/16', State: 'available', IsDefault: false, InstanceTenancy: 'default', Tags: tagList({ Name: 'prod' }) }, { VpcId: VPC_DEF, CidrBlock: '172.31.0.0/16', State: 'available', IsDefault: true, Tags: [] }]
+      : region === OTHER ? [{ VpcId: 'vpc-0de1f2a3b4c5d6e70', CidrBlock: '172.31.0.0/16', State: 'available', IsDefault: true, Tags: [] }] : [] as J[])
+      .filter((v: J) => { const f = (p.Filters ?? []).find((x: J) => x.Name === 'is-default'); return !f || f.Values.includes(String(v.IsDefault)); }),
   }),
+  // Billing (Cost Explorer, Budgets, Free Tier): one cost model, every grouping adds up the same lines
+  'ce:GetCostAndUsage': (p) => costAndUsage(p),
+  'ce:GetCostAndUsageWithResources': (p) => costAndUsage(p),
+  'ce:GetCostForecast': (p) => {
+    const a = Date.parse(p.TimePeriod.Start), b = Date.parse(p.TimePeriod.End);
+    let v = 0;
+    for (let t = a; t < b; t += D) v += dayCost(T0 - D, () => true);
+    return { Total: { Amount: v.toFixed(4), Unit: 'USD' }, ForecastResultsByTime: [{ TimePeriod: p.TimePeriod, MeanValue: v.toFixed(4) }] };
+  },
+  'ce:GetTags': () => ({ Tags: ['app', 'env'], ReturnSize: 2, TotalSize: 2 }),
+  'ce:GetAnomalies': () => ({ Anomalies: [{
+    AnomalyId: 'demo-anomaly-1', AnomalyStartDate: iso(day0(T0) - SPIKE * D).slice(0, 10), AnomalyEndDate: iso(day0(T0) - SPIKE * D).slice(0, 10), DimensionValue: 'EC2 - Other',
+    RootCauses: [{ Service: 'EC2 - Other', Region: REGION, LinkedAccount: ACCOUNT, LinkedAccountName: 'acme-shop', UsageType: 'EUW3-NatGateway-Bytes' }],
+    AnomalyScore: { MaxScore: 0.93, CurrentScore: 0.12 }, Impact: { MaxImpact: 14.6, TotalImpact: 14.6, TotalActualSpend: 14.8, TotalExpectedSpend: 0.2 }, MonitorArn: `arn:aws:ce::${ACCOUNT}:anomalymonitor/demo`, Feedback: 'NO',
+  }] }),
+  'budgets:DescribeBudgets': () => {
+    const now = new Date(T0), first = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1), next = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1);
+    const spend = (f: (l: CostLine) => boolean) => { let v = 0; for (let t = first; t <= day0(T0); t += D) v += dayCost(t, f); return v; };
+    const fc = (f: (l: CostLine) => boolean) => spend(f) + ((next - T0) / D) * dayCost(day0(T0) - D, f);
+    const b = (BudgetName: string, limit: number, f: (l: CostLine) => boolean, filt: J = {}) => ({ BudgetName, BudgetLimit: { Amount: String(limit), Unit: 'USD' }, CostFilters: filt, TimeUnit: 'MONTHLY', BudgetType: 'COST',
+      CalculatedSpend: { ActualSpend: { Amount: spend(f).toFixed(2), Unit: 'USD' }, ForecastedSpend: { Amount: fc(f).toFixed(2), Unit: 'USD' } }, TimePeriod: { Start: iso(first), End: '2087-06-15T00:00:00Z' } });
+    return { Budgets: [b('monthly-total', 900, () => true), b('ec2-compute', 150, (l) => l.svc === EC2C && l.acct === ACCOUNT, { Service: ['Amazon Elastic Compute Cloud - Compute'] })] };
+  },
+  'freetier:GetFreeTierUsage': () => ({ freeTierUsages: [
+    { service: 'AWS Lambda', operation: 'Invoke', usageType: 'Global-Lambda-GB-Second', region: 'global', actualUsageAmount: 151234, forecastedUsageAmount: 262000, limit: 400000, unit: 'Seconds', description: '400,000 seconds of compute time per month for free under AWS Lambda', freeTierType: 'Always Free' },
+    { service: 'AWS Key Management Service', operation: '', usageType: 'eu-west-3-KMS-Requests', region: REGION, actualUsageAmount: 17420, forecastedUsageAmount: 30100, limit: 20000, unit: 'Requests', description: '20,000 free requests per month for AWS Key Management Service', freeTierType: 'Always Free' },
+    { service: 'Amazon DynamoDB', operation: '', usageType: 'EUW3-TimedStorage-ByteHrs', region: REGION, actualUsageAmount: 3.1, forecastedUsageAmount: 3.2, limit: 25, unit: 'GB-Mo', description: '25 GB-Mo of storage for free under DynamoDB', freeTierType: 'Always Free' },
+    { service: 'Amazon CloudFront', operation: '', usageType: 'Global-DataTransfer-Out-Bytes', region: 'global', actualUsageAmount: 412, forecastedUsageAmount: 700, limit: 1024, unit: 'GB', description: '1 TB of data transfer out per month for free under CloudFront', freeTierType: 'Always Free' },
+  ] }),
   'ec2:DescribeSubnets': (_p, region) => ({ Subnets: regional(region) ? SUBNETS.map((s) => ({ SubnetId: s.id, VpcId: VPC, CidrBlock: s.cidr, AvailabilityZone: s.az, State: 'available', MapPublicIpOnLaunch: s.pub, AvailableIpAddressCount: s.free, Tags: tagList({ Name: s.name }) })) : region === OTHER ? [{ SubnetId: 'subnet-0de1000000000f01', VpcId: 'vpc-0de1f2a3b4c5d6e70', CidrBlock: '172.31.16.0/20', AvailabilityZone: 'eu-west-1b', State: 'available', MapPublicIpOnLaunch: true, AvailableIpAddressCount: 4090, Tags: [] }] : [] }),
   'ec2:DescribeRouteTables': (_p, region) => ({
     RouteTables: regional(region) ? [
@@ -1047,7 +1148,7 @@ function liveTail(body: J, signal?: AbortSignal): ReadableStream<Uint8Array> {
 }
 
 // ── The bridge ──
-let calls = 0;
+let calls = 0, billed = 0;
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 const fail = (e: unknown) => {
   if (e instanceof DemoError) return json(e.status, { status: 'Failure', code: e.status, awsCode: e.code, message: e.message });
@@ -1055,13 +1156,14 @@ const fail = (e: unknown) => {
 };
 const info = () => ({
   version: '2', account: ACCOUNT, arn: ME, profile: 'demo', region: REGION, endpoint: '', showEnv: false, maxItems: 1000, regions: REGIONS, write: true, ssm: true, delete: true,
-  calls, billed: 0, default: 'demo', assumeRole: '',
+  calls, billed, default: 'demo', assumeRole: '',
   accounts: [{ key: 'demo', profile: 'demo', account: ACCOUNT, arn: ME, region: REGION, ok: true, error: '', readonly: false, via: '' }],
 });
 
 async function doCall(body: J, write: boolean) {
   const service = String(body.service ?? ''), op = String(body.op ?? ''), region = String(body.region || REGION), p = body.params ?? {};
   calls++;
+  if (service === 'ce') billed++;
   const kind = await kindOf(service, op);
   const key = `${service}:${op}`;
   if (kind === 'denied') throw new DemoError(403, 'BridgeDenied', `${service}:${op} is never run by the bridge: it hands out a secret or access, reads the content of your data, or changes something although named like a read`);

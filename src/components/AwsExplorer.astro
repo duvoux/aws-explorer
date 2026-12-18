@@ -27,7 +27,7 @@ const S = {
     app: 'Sans navigateur ni Python : l’app de bureau AWS Explorer (macOS, Windows, Linux) embarque cette page et le pont, et s’ouvre déjà connectée.',
     appLink: 'Télécharger l’app →',
     browser: 'Chrome demande l’autorisation d’accéder aux appareils du réseau local : acceptez-la. Safari bloque ces connexions.',
-    flags: 'pour modifier vos ressources / ouvrir un shell :', disconnect: 'Déconnecter', sphere: 'sphère', inventory: 'inventaire', api: 'API', logs: 'logs', trail: 'CloudTrail', ssm: 'SSM', org: 'organisation', iam: 'identité', chain: 'chemins', reach: 'joignabilité', account: 'compte', multi: 'plusieurs comptes :', allRegions: 'toutes les régions', every: 'actualisation', off: 'manuelle', refresh: 'actualiser',
+    flags: 'pour modifier vos ressources / ouvrir un shell :', disconnect: 'Déconnecter', sphere: 'sphère', inventory: 'inventaire', api: 'API', logs: 'logs', trail: 'CloudTrail', ssm: 'SSM', org: 'organisation', iam: 'identité', chain: 'chemins', reach: 'joignabilité', billing: 'facturation', account: 'compte', multi: 'plusieurs comptes :', allRegions: 'toutes les régions', every: 'actualisation', off: 'manuelle', refresh: 'actualiser',
   },
   en: {
     connectTitle: 'Connect to your AWS account',
@@ -44,7 +44,7 @@ const S = {
     app: 'No browser, no Python: the AWS Explorer desktop app (macOS, Windows, Linux) carries this page and the bridge, and opens already connected.',
     appLink: 'Download the app →',
     browser: 'Chrome asks for permission to access devices on your local network: allow it. Safari blocks these connections.',
-    flags: 'to change your resources / open a shell:', disconnect: 'Disconnect', sphere: 'sphere', inventory: 'inventory', api: 'API', logs: 'logs', trail: 'CloudTrail', ssm: 'SSM', org: 'organization', iam: 'identity', chain: 'paths', reach: 'reachability', account: 'account', multi: 'several accounts:', allRegions: 'all regions', every: 'refresh', off: 'manual', refresh: 'refresh',
+    flags: 'to change your resources / open a shell:', disconnect: 'Disconnect', sphere: 'sphere', inventory: 'inventory', api: 'API', logs: 'logs', trail: 'CloudTrail', ssm: 'SSM', org: 'organization', iam: 'identity', chain: 'paths', reach: 'reachability', billing: 'billing', account: 'account', multi: 'several accounts:', allRegions: 'all regions', every: 'refresh', off: 'manual', refresh: 'refresh',
   },
   es: {
     connectTitle: 'Conexión a su cuenta AWS',
@@ -61,7 +61,7 @@ const S = {
     app: 'Sin navegador ni Python: la app de escritorio AWS Explorer (macOS, Windows, Linux) incluye esta página y el puente, y se abre ya conectada.',
     appLink: 'Descargar la app →',
     browser: 'Chrome pide permiso para acceder a los dispositivos de la red local: acéptelo. Safari bloquea estas conexiones.',
-    flags: 'para modificar sus recursos / abrir un shell:', disconnect: 'Desconectar', sphere: 'esfera', inventory: 'inventario', api: 'API', logs: 'logs', trail: 'CloudTrail', ssm: 'SSM', org: 'organización', iam: 'identidad', chain: 'caminos', reach: 'accesibilidad', account: 'cuenta', multi: 'varias cuentas:', allRegions: 'todas las regiones', every: 'actualización', off: 'manual', refresh: 'actualizar',
+    flags: 'para modificar sus recursos / abrir un shell:', disconnect: 'Desconectar', sphere: 'esfera', inventory: 'inventario', api: 'API', logs: 'logs', trail: 'CloudTrail', ssm: 'SSM', org: 'organización', iam: 'identidad', chain: 'caminos', reach: 'accesibilidad', billing: 'facturación', account: 'cuenta', multi: 'varias cuentas:', allRegions: 'todas las regiones', every: 'actualización', off: 'manual', refresh: 'actualizar',
   },
 }[lang];
 
@@ -110,6 +110,7 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
         </select></label>
       <button id="aws-refresh" class={btn} type="button" title="r">↻ {S.refresh}</button>
       <button id="aws-disconnect" class={btn} type="button">{S.disconnect}</button>
+      <div id="aws-regions-use" class="basis-full"></div>
     </div>
     <div class="flex flex-wrap items-center gap-2 mb-2">
       <nav id="aws-tabs" class="flex flex-wrap gap-1" aria-label="views">
@@ -124,6 +125,7 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
         <button data-view="iam" class={btn} type="button" title="8">🪪 {S.iam}</button>
         <button data-view="chain" class={btn} type="button" title="9">⛓ {S.chain}</button>
         <button data-view="reach" class={btn} type="button" title="0">⇄ {S.reach}</button>
+        <button data-view="billing" class={btn} type="button" title="b">€ {S.billing}</button>
       </nav>
       <label id="aws-filter-wrap" class="flex items-center gap-1 text-terminal-yellow">/
         <input id="aws-filter" class={`${field} w-80`} placeholder="web|api  !stopped  type=ec2*  state=bad  tag:env=prod" autocomplete="off" spellcheck="false" />
@@ -164,6 +166,7 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
     <div id="aws-org" hidden></div>
     <div id="aws-chain" hidden></div>
     <div id="aws-reach" hidden></div>
+    <div id="aws-billing" hidden></div>
     <div id="aws-iam" hidden></div>
 
     <div id="aws-sphere" hidden><div class="grid gap-3 items-start lg:grid-cols-[1fr_18rem]">
@@ -244,6 +247,8 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
   import { ChainView } from '../lib/awsChain';
   import { IcProvider } from '../lib/awsSso';
   import { ReachView, endpointsOf } from '../lib/awsReach';
+  import { RegionsPanel } from '../lib/awsRegions';
+  import { BillingView } from '../lib/awsBilling';
   import { IamView } from '../lib/awsIam';
   import { arnOf, catalogOf, closeMenu, openMenu, resetCatalog, type MenuItem } from '../lib/awsMenu';
   import { SphereGraph, type SphereItem, type Selection } from '../lib/sphereGraph';
@@ -251,8 +256,8 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
   import { TagPicker } from '../lib/tagPicker';
 
   type Lang = 'fr' | 'en' | 'es';
-  type Main = 'inventory' | 'api' | 'sphere' | '3d' | 'logs' | 'trail' | 'ssm' | 'org' | 'iam' | 'chain' | 'reach';
-  const VIEWS: Main[] = ['inventory', 'api', 'sphere', '3d', 'logs', 'trail', 'ssm', 'org', 'iam', 'chain', 'reach'];
+  type Main = 'inventory' | 'api' | 'sphere' | '3d' | 'logs' | 'trail' | 'ssm' | 'org' | 'iam' | 'chain' | 'reach' | 'billing';
+  const VIEWS: Main[] = ['inventory', 'api', 'sphere', '3d', 'logs', 'trail', 'ssm', 'org', 'iam', 'chain', 'reach', 'billing'];
   const L = {
     fr: {
       unreachable: 'Pont injoignable sur {a} : est-il lancé ? (et l’accès au réseau local est-il autorisé dans le navigateur ?)',
@@ -265,7 +270,7 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
       params: 'Paramètres (JSON)', required: 'obligatoires :', none: 'aucun', run: 'exécuter', running: 'appel en cours…', maxItems: 'max éléments',
       cli: 'Équivalent AWS CLI :', result: (n: number, path: string, ms: number) => `${n} élément(s) dans ${path || 'la réponse'} · ${ms} ms`, truncated: 'tronqué (max éléments atteint)',
       raw: 'réponse brute', badJson: 'JSON invalide :', denied: 'refusé par le pont (lecture seule, opération sensible)', paged: 'paginée',
-      global: 'global', endpoint: 'endpoint', fields: 'champs', allRegions: 'toutes les régions',
+      global: 'global', endpoint: 'endpoint', fields: 'champs', allRegions: 'toutes les régions', allUsed: 'toutes les régions utilisées', allEnabled: 'toutes les régions activées', emptyRegion: 'vide',
       groupBy: 'Regrouper par', groups: { account: 'compte', kind: 'type', service: 'service', region: 'région', vpc: 'VPC', state: 'état' }, noVpc: 'hors VPC',
       sphereHelp: 'Glisser pour tourner · molette ou +/- pour zoomer · flèches : déplacer · maj+flèches : tourner · 0 : recentrer · clic : détail. Couleur = état, anneau = problème ; cliquez un état pour n’afficher que lui (plusieurs se cumulent). Le filtre et les types choisis dans l’inventaire s’appliquent aussi ici.',
       write: 'écriture (--write)', del: 'suppression (--delete)', ssm: 'shell SSM (--ssm)', calls: (n: number, b: number) => `${n} appels AWS · ${b} facturables`,
@@ -286,7 +291,7 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
       params: 'Parameters (JSON)', required: 'required:', none: 'none', run: 'run', running: 'calling…', maxItems: 'max items',
       cli: 'AWS CLI equivalent:', result: (n: number, path: string, ms: number) => `${n} item(s) in ${path || 'the answer'} · ${ms} ms`, truncated: 'truncated (max items reached)',
       raw: 'raw answer', badJson: 'invalid JSON:', denied: 'refused by the bridge (read-only, sensitive operation)', paged: 'paginated',
-      global: 'global', endpoint: 'endpoint', fields: 'fields', allRegions: 'all regions',
+      global: 'global', endpoint: 'endpoint', fields: 'fields', allRegions: 'all regions', allUsed: 'all regions in use', allEnabled: 'all enabled regions', emptyRegion: 'empty',
       groupBy: 'Group by', groups: { account: 'account', kind: 'type', service: 'service', region: 'region', vpc: 'VPC', state: 'state' }, noVpc: 'no VPC',
       sphereHelp: 'Drag to rotate · wheel or +/- to zoom · arrows: move · shift+arrows: rotate · 0: recenter · click: details. Colour = state, ring = problem; click a state to show only it (several add up). The filter and the types picked in the inventory apply here too.',
       write: 'write (--write)', del: 'delete (--delete)', ssm: 'SSM shell (--ssm)', calls: (n: number, b: number) => `${n} AWS calls · ${b} billed`,
@@ -307,7 +312,7 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
       params: 'Parámetros (JSON)', required: 'obligatorios:', none: 'ninguno', run: 'ejecutar', running: 'llamando…', maxItems: 'máx. elementos',
       cli: 'Equivalente AWS CLI:', result: (n: number, path: string, ms: number) => `${n} elemento(s) en ${path || 'la respuesta'} · ${ms} ms`, truncated: 'truncado (máx. elementos alcanzado)',
       raw: 'respuesta en bruto', badJson: 'JSON no válido:', denied: 'rechazado por el puente (solo lectura, operación sensible)', paged: 'paginada',
-      global: 'global', endpoint: 'endpoint', fields: 'campos', allRegions: 'todas las regiones',
+      global: 'global', endpoint: 'endpoint', fields: 'campos', allRegions: 'todas las regiones', allUsed: 'todas las regiones en uso', allEnabled: 'todas las regiones activadas', emptyRegion: 'vacía',
       groupBy: 'Agrupar por', groups: { account: 'cuenta', kind: 'tipo', service: 'servicio', region: 'región', vpc: 'VPC', state: 'estado' }, noVpc: 'sin VPC',
       sphereHelp: 'Arrastrar para girar · rueda o +/- para zoom · flechas: desplazar · mayús+flechas: girar · 0: recentrar · clic: detalle. Color = estado, anillo = problema; haga clic en un estado para ver solo ese (varios se suman). El filtro y los tipos elegidos en el inventario también se aplican aquí.',
       write: 'escritura (--write)', del: 'eliminación (--delete)', ssm: 'shell SSM (--ssm)', calls: (n: number, b: number) => `${n} llamadas AWS · ${b} facturadas`,
@@ -390,17 +395,54 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
   let lastUse = 0;
   for (const ev of ['pointerdown', 'keydown', 'wheel']) document.addEventListener(ev, () => { lastUse = Date.now(); }, { passive: true });
   const busy = () => Date.now() - lastUse < 120e3 || !$('aws-detail').hidden || !!document.querySelector('#aws dialog[open]') || !['inventory', 'sphere', '3d'].includes(main);
-  const regions = () => (regionSel.value === '*' ? info!.regions : [regionSel.value]);
-  const apiRegion = () => (regionSel.value === '*' ? info!.region : regionSel.value);
+  /** "*": the regions in use (the scan's, plus the default region; every enabled region before any scan), "**": every
+   *  enabled region */
+  const usedRegions = () => { const u = regionsPanel.used(); return u ? info!.regions.filter((r) => u.includes(r) || r === info!.region) : info!.regions; };
+  const regions = () => (regionSel.value === '**' ? info!.regions : regionSel.value === '*' ? usedRegions() : [regionSel.value]);
+  const apiRegion = () => (regionSel.value === '*' || regionSel.value === '**' ? info!.region : regionSel.value);
+  /** The selector: regions in use first (default region on top), empty ones only on request */
+  function fillRegions() {
+    if (!info) return;
+    const v = regionSel.value || localStorage.getItem(REGION_KEY) || '';
+    const u = regionsPanel.used();
+    const list = info.regions.filter((r) => !u || u.includes(r) || r === info!.region || r === v || regionsPanel.showAll)
+      .sort((a, b) => (a === info!.region ? -1 : b === info!.region ? 1 : u ? Number(u.includes(b)) - Number(u.includes(a)) || a.localeCompare(b) : a.localeCompare(b)));
+    regionSel.innerHTML = (u ? `<option value="*">${T.allUsed} (${usedRegions().length})</option><option value="**">${T.allEnabled} (${info.regions.length})</option>`
+      : `<option value="*">${T.allRegions} (${info.regions.length})</option>`) +
+      list.map((r) => `<option value="${r}" ${u && !u.includes(r) ? 'class="text-terminal-dim"' : ''}>${r}${u && !u.includes(r) ? ` · ${T.emptyRegion}` : ''}</option>`).join('');
+    regionSel.value = v === '*' || (v === '**' && u) || list.includes(v) ? v : info.regions.includes(info.region) ? info.region : '*';
+  }
+  function pickRegion(r: string) { if (![...regionSel.options].some((o) => o.value === r)) { localStorage.setItem(REGION_KEY, r); regionSel.value = ''; } fillRegions(); regionSel.value = r; regionSel.dispatchEvent(new Event('change')); regionsPanel.render(); }
+  const regionsPanel = new RegionsPanel($('aws-regions-use'), ctx, {
+    accounts: () => (multi() ? okAccts() : (base?.accounts ?? []).filter((a) => a.key === currentAccount()).concat(base?.accounts?.length ? [] : [{ key: '', account: info?.account ?? '' } as any]))
+      .map((a) => ({ key: a.key, label: a.key || a.account, account: a.account })),
+    regions: () => info?.regions ?? [],
+    def: () => info?.region ?? '',
+    pick: (r) => pickRegion(r),
+    changed: () => { fillRegions(); regionsPanel.render(); },
+  });
+  // Billing: Cost Explorer on a button; its rows lead to the inventory (service, region, account, resource)
+  const billingView = new BillingView($('aws-billing'), ctx, {
+    menu: (r, x, y) => resMenu(r, x, y),
+    filter: (q) => { kind = ''; setMain('inventory'); filterEl.value = q; filterEl.dispatchEvent(new Event('input')); },
+    pickRegion: (r) => pickRegion(r),
+    useAccount: (id) => {
+      const a = (base?.accounts ?? []).find((x) => x.account === id);
+      if (!a || (base?.accounts?.length ?? 0) < 2) return false;
+      acctSel.value = a.key; acctChanged(); return true;
+    },
+    resById: (id) => inv?.res.find((r) => r.id === id || r.key === id || arnOf(r) === id || (id.startsWith('arn:') && id.endsWith(`/${r.id}`))),
+    multi: () => (base?.accounts?.length ?? 0) > 1,
+  });
 
   function schedule() {
     clearInterval(timer);
     let sec = Number(everySel.value);
-    if (sec > 0 && sec < 900 && regionSel.value === '*') { sec = 900; msg(T.everyMin); }
+    if (sec > 0 && sec < 900 && (regionSel.value === '*' || regionSel.value === '**')) { sec = 900; msg(T.everyMin); }
     if (sec > 0) timer = window.setInterval(() => { if (!document.hidden && !busy()) refresh(); }, sec * 1e3);
   }
   everySel.addEventListener('change', () => { localStorage.setItem(EVERY_KEY, everySel.value); schedule(); });
-  regionSel.addEventListener('change', () => { localStorage.setItem(REGION_KEY, regionSel.value); schedule(); refresh(); });
+  regionSel.addEventListener('change', () => { localStorage.setItem(REGION_KEY, regionSel.value); schedule(); refresh(); regionsPanel.render(); });
   $('aws-refresh').addEventListener('click', () => refresh());
 
   // ── Accounts: one, or the inventory of all of them ("*"); the other views use the focused account, which is the
@@ -433,8 +475,11 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
     focus(acctSel.value === '*' ? (currentAccount() || base?.default || '') : acctSel.value);
     $('aws-detail').hidden = true;
     hist.length = 0;
+    fillRegions();
+    regionsPanel.render();
+    regionsPanel.ensure();
     refresh();
-    if (main === 'logs' || main === 'trail' || main === 'ssm' || main === 'org' || main === 'iam') setMain(main);
+    if (main === 'logs' || main === 'trail' || main === 'ssm' || main === 'org' || main === 'iam' || main === 'billing') setMain(main);
   }
   acctSel.addEventListener('change', acctChanged);
   async function reloadInfo(recheck = false) {
@@ -518,6 +563,7 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
     $('aws-iam').hidden = v !== 'iam';
     $('aws-chain').hidden = v !== 'chain';
     $('aws-reach').hidden = v !== 'reach';
+    $('aws-billing').hidden = v !== 'billing';
     if (v !== 'logs') logsView.hide();
     if (v !== 'trail') trailView.hide();
     const listy = v === 'inventory' || v === 'sphere' || v === '3d';
@@ -535,6 +581,7 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
     if (v === 'iam') iamView.open();
     if (v === 'chain' && load) chainView.open();
     if (v === 'reach' && load) reachView.open();
+    if (v === 'billing') billingView.open();
     const h = new URLSearchParams(location.hash.slice(1));
     h.set('view', v);
     if (v === 'api' && svc) { h.set('svc', svc); if (op) h.set('op', op); else h.delete('op'); } else { h.delete('svc'); h.delete('op'); }
@@ -1128,6 +1175,7 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
     else if (e.key === '8') setMain('iam');
     else if (e.key === '9') setMain('chain');
     else if (e.key === '0') setMain('reach');
+    else if (e.key === 'b') setMain('billing');
     else if (e.key === 'Backspace' && !$('aws-detail').hidden && hist.length) back();
     else if (e.key === 'r') refresh();
     else if ((e.key === 'a' || e.key === 'ContextMenu') && selKey && (main === 'inventory' || main === 'sphere')) {
@@ -1177,9 +1225,11 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
       acctSel.value = '';
       fillAccounts();
       focus(acctSel.value === '*' ? base.default ?? '' : acctSel.value);
-      const saved = localStorage.getItem(REGION_KEY);
-      regionSel.innerHTML = `<option value="*">${T.allRegions} (${info.regions.length})</option>` + info.regions.map((r) => `<option>${r}</option>`).join('');
-      regionSel.value = saved && (saved === '*' || info.regions.includes(saved)) ? saved : info.regions.includes(info.region) ? info.region : '*';
+      regionSel.value = '';
+      fillRegions();
+      regionsPanel.render();
+      regionsPanel.ensure().then(() => fillRegions());
+      if (main === 'billing') billingView.open();
       const ev = localStorage.getItem(EVERY_KEY);
       everySel.value = ev !== null && [...everySel.options].some((o) => o.value === ev) ? ev : '0';
       const q = new URLSearchParams(location.hash.slice(1));
