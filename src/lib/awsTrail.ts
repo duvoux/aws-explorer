@@ -167,7 +167,7 @@ export class TrailView {
       <td>${piv('EventName', r.name, r.name, r.ro ? 'text-terminal-dim' : 'text-terminal-yellow')}</td>
       <td>${piv('Username', r.user)}</td>
       <td>${piv('EventSource', r.source + '.amazonaws.com', r.source, 'text-terminal-dim')}</td>
-      <td>${r.res.slice(0, 4).map((x) => { const k = this.findRes(x.name); return `<span data-pivot="ResourceName|${esc(x.name)}" ${k ? 'data-known="1"' : ''} title="${esc(x.type)}${k ? ' · ' + esc(this.T.open) : ''}" class="${k ? 'text-terminal-cyan underline' : 'text-terminal-white'} cursor-pointer">${esc(x.name.length > 50 ? '…' + x.name.slice(-48) : x.name)}</span>`; }).join(' ')}${r.res.length > 4 ? ` +${r.res.length - 4}` : ''}</td>
+      <td>${r.res.slice(0, 4).map((x) => { const k = this.findRes(x.name); return `<span data-pivot="ResourceName|${esc(x.name)}" ${k ? `data-known="1" data-key="${esc(k.key)}"` : ''} title="${esc(x.type)}${k ? ' · ' + esc(this.T.open) : ''}" class="${k ? 'text-terminal-cyan underline' : 'text-terminal-white'} cursor-pointer">${esc(x.name.length > 50 ? '…' + x.name.slice(-48) : x.name)}</span>`; }).join(' ')}${r.res.length > 4 ? ` +${r.res.length - 4}` : ''}</td>
       <td class="text-terminal-dim">${esc(r.ip)}</td>
       <td class="text-terminal-red">${esc(r.err.slice(0, 80))}</td></tr>`).join('');
     this.$('status').textContent = this.T.found(list.length, this.rows.length, ms);

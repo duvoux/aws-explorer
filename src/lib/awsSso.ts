@@ -111,7 +111,7 @@ export class IcProvider implements ChainProvider {
 
   owns(key: string) { return key.startsWith('ic:'); }
   alias(r: Res) { return r.kind === 'identity center' ? 'ic:o' : undefined; }
-  reset() { this.model = null; }
+  reset() { this.model = null; this.cache = null; }
 
   private inst(): Res | undefined {
     const l = (this.ctx.inv()?.res ?? []).filter((r) => r.kind === 'identity center');
@@ -185,6 +185,7 @@ export class IcProvider implements ChainProvider {
       hasStatus: !users.size || [...users.values()].some((u) => u.status), trunc: this.trunc, alerts: [],
     };
     m.alerts = this.alerts(m);
+    this.cache = m;
     return m;
   }
 
@@ -220,6 +221,22 @@ export class IcProvider implements ChainProvider {
     return out;
   }
   private warnsFor(m: Model, key: string) { return m.alerts.filter((a) => a.key === key).map((a) => a.text); }
+
+  /** Right click on a node: what can be copied (from the model already read; nothing is read for it) */
+  copies(key: string): [string, string][] {
+    const m = this.cache;
+    if (!m) return [];
+    const [, t, ...rest] = key.split(':');
+    const id = rest.join(':');
+    const u = m.users.get(id), g = m.groups.get(id), s = m.sets.get(id);
+    if (t === 'u' && u) return [['UserName', u.name], ['UserId', id], ['e-mail', u.emails], ...u.ext.map((e): [string, string] => ['externalId', e.Id])];
+    if (t === 'g' && g) return [['DisplayName', g.name], ['GroupId', id], ...g.ext.map((e): [string, string] => ['externalId', e.Id])];
+    if (t === 's' && s) return [['ARN', id], ['Name', s.name]];
+    if (t === 'a') return [['AccountId', id]];
+    if (t === 'o') return [['InstanceArn', m.I], ['IdentityStoreId', m.store]];
+    return [];
+  }
+  private cache: Model | null = null;
 
   // ── List ──
   async entries() {

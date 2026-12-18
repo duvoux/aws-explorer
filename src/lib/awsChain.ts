@@ -12,6 +12,7 @@
 import { escapeHtml as esc, post, type AwsError, type Res, type State } from './aws';
 import type { Ctx } from './awsWrite';
 import { analyze, endpointsOf, type Endpoint } from './awsReach';
+import { simpleMenu, type MenuItem } from './awsMenu';
 
 type Lang = 'fr' | 'en' | 'es';
 export interface N {
@@ -42,12 +43,14 @@ export interface ChainProvider {
   reset(): void;
   /** an inventory resource this provider shows instead (Identity Center instance → its tree) */
   alias?(r: Res): string | undefined;
+  /** right click on one of its nodes: what can be copied (label, value) */
+  copies?(key: string): [string, string][];
 }
 
 const L = {
   fr: {
     title: 'Chemins et dépendances', intro: 'Choisissez un point d’entrée (ALB, CloudFront, zone DNS, certificat, EKS…) ou n’importe quelle ressource : tout ce qui y est rattaché, jusqu’à ce qui répond, avec l’état de chaque maillon.',
-    entries: 'Points d’entrée', filter: 'filtrer…', reload: '↻ relire', expand: '⊞ tout ouvrir', collapse: '⊟ tout fermer', copy: '⧉ copier en texte', copied: 'copié', back: '← retour',
+    entries: 'Points d’entrée', filter: 'filtrer…', reload: '↻ relire', expand: '⊞ tout ouvrir', collapse: '⊟ tout fermer', copy: '⧉ copier en texte', copied: 'copié', openTree: 'ouvrir son arbre', cycle: 'déjà affiché plus haut dans cette branche', elsewhere: 'déjà affiché ailleurs dans l’arbre', seeIt: 'y aller', maxDepth: 'profondeur maximale atteinte', copyName: 'copier le nom', back: '← retour',
     pick: '← choisissez un point d’entrée, ou « ⛓ chemin » sur n’importe quelle ressource', loading: 'lecture…', problems: (n: number) => `⚠ ${n} problème${n > 1 ? 's' : ''} sur ce chemin`, noProblem: '✔ aucun problème vu sur ce chemin',
     routes: 'Routes', host: 'hôte', path: 'chemin', cond: 'autres conditions', target: 'cible', health: 'santé', backend: 'derrière', listener: 'listener',
     inbound: 'Ce qui mène ici', dns: 'Enregistrements DNS', noDns: 'aucun enregistrement Route 53 du compte ne pointe ici', cf: 'Distributions CloudFront', waf: 'WAF', noWaf: 'aucun web ACL',
@@ -68,7 +71,7 @@ const L = {
   },
   en: {
     title: 'Paths and dependencies', intro: 'Pick an entry point (ALB, CloudFront, DNS zone, certificate, EKS…) or any resource: everything attached to it, down to what answers, with the state of each link.',
-    entries: 'Entry points', filter: 'filter…', reload: '↻ reload', expand: '⊞ open all', collapse: '⊟ close all', copy: '⧉ copy as text', copied: 'copied', back: '← back',
+    entries: 'Entry points', filter: 'filter…', reload: '↻ reload', expand: '⊞ open all', collapse: '⊟ close all', copy: '⧉ copy as text', copied: 'copied', openTree: 'open its tree', cycle: 'already shown higher in this branch', elsewhere: 'already shown elsewhere in the tree', seeIt: 'go to it', maxDepth: 'maximum depth reached', copyName: 'copy the name', back: '← back',
     pick: '← pick an entry point, or "⛓ path" on any resource', loading: 'reading…', problems: (n: number) => `⚠ ${n} problem${n > 1 ? 's' : ''} on this path`, noProblem: '✔ no problem seen on this path',
     routes: 'Routes', host: 'host', path: 'path', cond: 'other conditions', target: 'target', health: 'health', backend: 'behind', listener: 'listener',
     inbound: 'What leads here', dns: 'DNS records', noDns: 'no Route 53 record of the account points here', cf: 'CloudFront distributions', waf: 'WAF', noWaf: 'no web ACL',
@@ -89,7 +92,7 @@ const L = {
   },
   es: {
     title: 'Caminos y dependencias', intro: 'Elija un punto de entrada (ALB, CloudFront, zona DNS, certificado, EKS…) o cualquier recurso: todo lo que está vinculado, hasta lo que responde, con el estado de cada eslabón.',
-    entries: 'Puntos de entrada', filter: 'filtrar…', reload: '↻ releer', expand: '⊞ abrir todo', collapse: '⊟ cerrar todo', copy: '⧉ copiar como texto', copied: 'copiado', back: '← volver',
+    entries: 'Puntos de entrada', filter: 'filtrar…', reload: '↻ releer', expand: '⊞ abrir todo', collapse: '⊟ cerrar todo', copy: '⧉ copiar como texto', copied: 'copiado', openTree: 'abrir su árbol', cycle: 'ya mostrado más arriba en esta rama', elsewhere: 'ya mostrado en otro lugar del árbol', seeIt: 'ir allí', maxDepth: 'profundidad máxima alcanzada', copyName: 'copiar el nombre', back: '← volver',
     pick: '← elija un punto de entrada, o «⛓ camino» en cualquier recurso', loading: 'leyendo…', problems: (n: number) => `⚠ ${n} problema${n > 1 ? 's' : ''} en este camino`, noProblem: '✔ ningún problema visto en este camino',
     routes: 'Rutas', host: 'host', path: 'ruta', cond: 'otras condiciones', target: 'destino', health: 'salud', backend: 'detrás', listener: 'listener',
     inbound: 'Lo que lleva aquí', dns: 'Registros DNS', noDns: 'ningún registro Route 53 de la cuenta apunta aquí', cf: 'Distribuciones CloudFront', waf: 'WAF', noWaf: 'ningún web ACL',
@@ -112,6 +115,8 @@ const L = {
 
 /** Kinds listed as entry points, in this order */
 const ENTRY = ['load balancer', 'classic load balancer', 'cloudfront distribution', 'hosted zone', 'http api', 'rest api', 'graphql api', 'certificate', 'eks cluster', 'ecs service', 'app runner service', 'target group'];
+/** relation levels unfolded at most under one resource */
+const MAX_REL = 5;
 const providerless = (n: number, none: string) => (n ? '' : `<p class="text-terminal-dim">${none}</p>`);
 const STATE_RANK: Record<State, number> = { bad: 0, pending: 1, warn: 2, ok: 3, done: 4, term: 5 };
 
@@ -176,17 +181,37 @@ export class ChainView {
         <div data-i="tree" class="min-w-0"><p class="text-terminal-dim">${T.pick}</p></div>
       </div></div>`;
     el.addEventListener('click', (e) => this.click(e as MouseEvent));
+    // Right click: an inventory resource gets the page's resource menu; any other node (Identity Center group,
+    // person, permission set, account…) a menu with its tree, its own actions and what can be copied
     el.addEventListener('contextmenu', (e) => {
-      const k = ((e.target as HTMLElement).closest('[data-key]') as HTMLElement | null)?.dataset.key;
-      const r = k ? this.res(k) : undefined;
-      if (!r) return;
+      const me = e as MouseEvent;
+      const t = e.target as HTMLElement;
+      const h = (t.closest('[data-n]') ?? t.closest('[data-key],[data-go]')) as HTMLElement | null;
+      if (!h) return;
+      const n = h.dataset.n ? this.nodes.get(h.dataset.n) : undefined;
+      const r = this.res(n?.key ?? h.dataset.key ?? '');
+      if (r) { e.preventDefault(); this.ctl.menu(r, me.clientX, me.clientY); return; }
+      const go = n?.go ?? (h.dataset.go && this.providers.some((p) => p.owns(h.dataset.go!)) ? h.dataset.go : undefined);
+      const items: MenuItem[] = [];
+      if (go) items.push({ label: `⛓ ${this.T.openTree}`, run: () => this.goTo(go) });
+      for (const a of n?.acts ?? []) items.push({ label: a.label, cls: a.tone === 'delete' ? 'text-terminal-red' : a.tone === 'write' ? 'text-terminal-yellow' : '', run: () => a.run(me) });
+      const prov = go ? this.providers.find((p) => p.owns(go)) : undefined;
+      for (const [label, v] of prov?.copies?.(go!) ?? []) if (v) items.push({ label: `⧉ ${label}`, title: v, run: () => { navigator.clipboard?.writeText(v); this.status(this.T.copied); } });
+      if (n?.title) items.push({ label: `⧉ ${this.T.copyName}`, title: n.title, run: () => { navigator.clipboard?.writeText(n.title); this.status(this.T.copied); } });
+      if (!items.length) return;
       e.preventDefault();
-      this.ctl.menu(r, (e as MouseEvent).clientX, (e as MouseEvent).clientY);
+      simpleMenu(me.clientX, me.clientY, `${n?.kind ?? ''} · ${n?.title ?? go ?? ''}`, items);
     });
     el.addEventListener('toggle', (e) => this.toggled(e.target as HTMLDetailsElement), true);
     el.addEventListener('input', (e) => { if ((e.target as HTMLElement).dataset.i === 'q') this.renderList(); });
   }
 
+  private nodes = new Map<string, N>();
+  /** resources already given their own node in the relations of this tree: shown once, then as "↺" links */
+  private unfolded = new Set<string>();
+  private status(t: string) { this.q('status').textContent = t; setTimeout(() => { if (this.q('status').textContent === t) this.q('status').textContent = ''; }, 3000); }
+  /** Re-roots the tree on a key (history kept for ← back) */
+  private goTo(k: string) { if (k !== this.cur) { if (this.cur) this.hist.push(this.cur); this.show(k); } }
   private q = <E extends HTMLElement = HTMLElement>(s: string) => this.el.querySelector(`[data-i="${s}"]`) as E;
   private inv = () => this.ctx.inv();
   private res = (k: string) => this.ctx.rel()?.byKey.get(k) ?? this.inv()?.res.find((x) => x.key === k);
@@ -242,7 +267,7 @@ export class ChainView {
     this.renderList();
     const tree = this.q('tree');
     if (prov) {
-      this.acts.clear(); this.lazies.clear();
+      this.acts.clear(); this.lazies.clear(); this.nodes.clear(); this.unfolded.clear();
       tree.innerHTML = `<p class="text-terminal-dim">${this.T.loading}</p>`;
       const my = ++this.busy;
       let root: N;
@@ -252,7 +277,7 @@ export class ChainView {
       return;
     }
     if (!r) { tree.innerHTML = `<p class="text-terminal-dim">${this.T.pick}</p>`; return; }
-    this.acts.clear(); this.lazies.clear();
+    this.acts.clear(); this.lazies.clear(); this.nodes.clear(); this.unfolded.clear();
     tree.innerHTML = `<p class="text-terminal-dim">${this.T.loading} ${esc(r.kind)} · ${esc(r.name)}</p>`;
     const my = ++this.busy;
     let root: N;
@@ -270,7 +295,17 @@ export class ChainView {
     this.root = root;
     root.open = true;
     const probs = this.problems(root);
+    this.revealTree(tree);
     tree.innerHTML = `<div class="mb-2">${probs.length ? `<details open><summary class="text-terminal-yellow cursor-pointer">${this.T.problems(probs.length)}</summary><ul class="pl-4">${probs.map((p) => `<li class="text-terminal-yellow">⚠ ${esc(p)}</li>`).join('')}</ul></details>` : `<p class="s-ok">${this.T.noProblem}</p>`}</div>` + this.html(root, 0);
+  }
+
+  /** After the tree is redrawn: back into view if scrolled past, its root's title flashed (the jump is seen) */
+  private revealTree(tree: HTMLElement) {
+    requestAnimationFrame(() => {
+      const top = tree.getBoundingClientRect().top;
+      if (top < 0 || top > innerHeight * 0.7) tree.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      tree.querySelector(':scope > details > summary')?.classList.add('flash');
+    });
   }
 
   private problems(n: N, out: string[] = []): string[] {
@@ -306,8 +341,11 @@ export class ChainView {
     ].join('');
     let lazy = '';
     if (n.lazy) { lazy = `l${++this.seq}`; this.lazies.set(lazy, n.lazy); }
-    if (!body && !n.lazy) return `<div class="py-0.5 pl-4" ${r ? `data-key="${esc(r.key)}"` : ''}>${head}</div>`;
-    return `<details class="pl-1" ${n.open ? 'open' : ''} ${lazy ? `data-lazy="${lazy}"` : ''} ${r ? `data-key="${esc(r.key)}"` : ''}><summary class="py-0.5 cursor-pointer">${head}</summary>
+    const nid = `n${++this.seq}`;
+    this.nodes.set(nid, n);
+    const attrs = `data-n="${nid}" ${r ? `data-key="${esc(r.key)}"` : ''}`;
+    if (!body && !n.lazy) return `<div class="py-0.5 pl-4" ${attrs}>${head}</div>`;
+    return `<details class="pl-1" ${n.open ? 'open' : ''} ${lazy ? `data-lazy="${lazy}"` : ''} ${attrs}><summary class="py-0.5 cursor-pointer">${head}</summary>
       <div class="pl-3 ml-1 border-l border-terminal-green/20">${body}${lazy ? `<div data-lbody class="text-terminal-dim">${this.T.loading}</div>` : ''}</div></details>`;
   }
 
@@ -332,7 +370,7 @@ export class ChainView {
     if (b?.dataset.open) { e.preventDefault(); this.ctx.openRes(b.dataset.open); return; }
     if (b?.dataset.menu) { e.preventDefault(); const r = this.res(b.dataset.menu); const q = b.getBoundingClientRect(); if (r) this.ctl.menu(r, q.left, q.bottom + 2); return; }
     if (b?.dataset.act) { e.preventDefault(); this.acts.get(b.dataset.act)?.(e); return; }
-    if (go) { e.preventDefault(); const k = go.dataset.go!; if (k !== this.cur) { if (this.cur) this.hist.push(this.cur); this.show(k); } return; }
+    if (go) { e.preventDefault(); this.goTo(go.dataset.go!); return; }
     const i = b?.dataset.i;
     if (i === 'back') { const k = this.hist.pop(); if (k) this.show(k); }
     if (i === 'reload') this.reload();
@@ -400,23 +438,47 @@ export class ChainView {
   private relNode(r: Res): N {
     return { kind: this.T.relations, title: '', lazy: async () => this.relKids(r) };
   }
-  private relKids(r: Res): N[] {
+  /** path: the resources of this branch, from the root down to r. A relation back to one of them (A depends on B,
+   *  B is used by A; security groups that reference each other…) is a one-line "↺ already shown" leaf that leads
+   *  to it, never unfolded again; past MAX_REL levels nothing more unfolds. Groups open by themselves only near
+   *  the root. */
+  private relKids(r: Res, path: string[] = [r.key]): N[] {
     const rel = this.ctx.rel();
     if (!rel) return [];
-    const edges = rel.edges(r.key).map((e) => ({ ...e, r: rel.byKey.get(e.key)! })).filter((e) => e.r);
+    const edges = rel.edges(r.key).map((e) => ({ ...e, r: rel.byKey.get(e.key)! })).filter((e) => e.r && e.key !== r.key);
+    const near = path.length <= 1;
+    const node = (e: (typeof edges)[number]): N => {
+      const loop = path.includes(e.key);
+      if (loop || this.unfolded.has(e.key)) return { kind: '↺', title: `${e.r.kind} ${e.r.name}`, state: e.r.state, status: `${loop ? this.T.cycle : this.T.elsewhere} · via ${e.via}`, acts: [this.act(`↑ ${this.T.seeIt}`, () => this.focusKey(e.key))] };
+      this.unfolded.add(e.key);
+      const deep = path.length >= MAX_REL;
+      return this.resNode(e.r, { lines: [['via', e.via]], ...(deep ? { status: `${e.r.status} · ${this.T.maxDepth}` } : { lazy: async () => this.relKids(e.r, [...path, e.key]) }) });
+    };
     const part = (dir: 'out' | 'in'): N[] => {
       const by = new Map<string, typeof edges>();
       for (const e of edges.filter((x) => x.dir === dir)) (by.get(e.r.kind) ?? by.set(e.r.kind, []).get(e.r.kind)!).push(e);
       return [...by].sort((a, b) => a[0].localeCompare(b[0])).map(([k, l]) => ({
-        kind: k, title: `${l.length}`, open: l.length <= 6,
-        kids: l.slice(0, 100).map((e) => this.resNode(e.r, { lines: [['via', e.via]], lazy: async () => this.relKids(e.r) })),
+        kind: k, title: `${l.length}`, open: near && l.length <= 6,
+        kids: l.slice(0, 100).map(node),
       }));
     };
     const out = part('out'), inc = part('in');
     return [
-      ...(out.length ? [{ kind: '→', title: this.T.uses, kids: out, open: true } as N] : []),
-      ...(inc.length ? [{ kind: '←', title: this.T.usedBy, kids: inc, open: true } as N] : []),
+      ...(out.length ? [{ kind: '→', title: this.T.uses, kids: out, open: path.length <= 2 } as N] : []),
+      ...(inc.length ? [{ kind: '←', title: this.T.usedBy, kids: inc, open: path.length <= 2 } as N] : []),
     ];
+  }
+
+  /** The first occurrence of a resource in the tree: its branches opened, scrolled to, flashed */
+  private focusKey(key: string) {
+    const el = this.q('tree').querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`);
+    if (!el) return;
+    for (let d = el.parentElement?.closest('details'); d; d = d.parentElement?.closest('details')) d.open = true;
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const h = el.querySelector(':scope > summary') ?? el;
+    h.classList.remove('flash');
+    void (h as HTMLElement).offsetWidth;
+    h.classList.add('flash');
   }
 
   private generic(r: Res): N {
@@ -1019,8 +1081,8 @@ export class ChainView {
       const base: N = { kind: 'origin', title: `${o.Id} → ${o.DomainName}${o.OriginPath ?? ''}`, status: st, state: 'ok' };
       const api = [...this.all('http api'), ...this.all('rest api')].find((a) => a.acct === d.acct && dn.startsWith(`${String(a.raw?.ApiId ?? a.raw?.id ?? a.id).toLowerCase()}.execute-api.`));
       if (lb) base.lazy = async () => [await this.lbRoot(lb)];
-      else if (api) base.kids = [this.resNode(api, { lazy: async () => this.relKids(api) })];
-      else if (b) base.kids = [this.resNode(b)];
+      else if (api) base.kids = [this.resNode(api, { lazy: async () => this.relKids(api, [d.key, api.key]) })];
+      else if (b) base.kids = [this.resNode(b, { lazy: async () => this.relKids(b, [d.key, b.key]) })];
       origins.push(base);
     }
     const beh = [x.DefaultCacheBehavior ? { PathPattern: '*', ...x.DefaultCacheBehavior } : null, ...(x.CacheBehaviors?.Items ?? [])].filter(Boolean).map((b: any) => [b.PathPattern,

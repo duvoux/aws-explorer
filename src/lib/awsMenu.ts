@@ -199,6 +199,26 @@ window.addEventListener('blur', () => closeMenu());
 const item = 'block w-full text-left px-2 py-0.5 rounded hover:bg-terminal-green/15 whitespace-nowrap overflow-hidden text-ellipsis';
 const sep = '<div class="border-t border-terminal-green/20 my-1"></div>';
 
+/** A plain menu (things that are not inventory resources: Identity Center groups and people, accounts…) */
+export function simpleMenu(x: number, y: number, title: string, items: MenuItem[]) {
+  closeMenu();
+  const d = (box = document.createElement('div'));
+  d.setAttribute('role', 'menu');
+  d.className = 'fixed z-50 bg-terminal-bg border border-terminal-green/50 rounded shadow-lg p-1 font-mono text-xs text-terminal-white';
+  d.style.width = '20rem';
+  d.innerHTML = `<div class="px-2 py-1 text-terminal-cyan truncate border-b border-terminal-green/30 mb-1">${esc(title)}</div>` +
+    items.map((m, i) => `<button type="button" role="menuitem" data-i="${i}" class="${item} ${m.cls ?? ''}" ${m.title ? `title="${esc(m.title)}"` : ''}>${esc(m.label)}</button>`).join('');
+  (document.getElementById('aws') ?? document.body).appendChild(d);
+  d.style.left = `${Math.max(4, Math.min(x, innerWidth - d.offsetWidth - 4))}px`;
+  d.style.top = `${Math.max(4, Math.min(y, innerHeight - d.offsetHeight - 4))}px`;
+  d.addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest('[data-i]') as HTMLElement | null;
+    if (!b) return;
+    closeMenu();
+    items[Number(b.dataset.i)].run();
+  });
+}
+
 /** Opens the menu at (x, y) (client coordinates) for one resource, or several of the same kind */
 export function openMenu(ctx: Ctx, hooks: MenuHooks, x: number, y: number, rs: Res[], top: MenuItem[], bottom: MenuItem[]) {
   closeMenu();

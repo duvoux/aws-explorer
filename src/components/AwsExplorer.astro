@@ -243,7 +243,7 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
   import { OrgView } from '../lib/awsOrg';
   import { ChainView } from '../lib/awsChain';
   import { IcProvider } from '../lib/awsSso';
-  import { ReachView } from '../lib/awsReach';
+  import { ReachView, endpointsOf } from '../lib/awsReach';
   import { IamView } from '../lib/awsIam';
   import { arnOf, catalogOf, closeMenu, openMenu, resetCatalog, type MenuItem } from '../lib/awsMenu';
   import { SphereGraph, type SphereItem, type Selection } from '../lib/sphereGraph';
@@ -270,7 +270,7 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
       sphereHelp: 'Glisser pour tourner · molette ou +/- pour zoomer · flèches : déplacer · maj+flèches : tourner · 0 : recentrer · clic : détail. Couleur = état, anneau = problème ; cliquez un état pour n’afficher que lui (plusieurs se cumulent). Le filtre et les types choisis dans l’inventaire s’appliquent aussi ici.',
       write: 'écriture (--write)', del: 'suppression (--delete)', ssm: 'shell SSM (--ssm)', calls: (n: number, b: number) => `${n} appels AWS · ${b} facturables`,
       rels: (n: number) => `${n} ressource(s) liée(s)`, noRels: 'Aucune ressource liée dans l’inventaire.', out: '→', in: '←', unknown: 'Hors inventaire (autre région, autre compte, type non listé) :',
-      depth: 'profondeur', chain: 'chemin', logs: '≡ logs', trail: '🕵 CloudTrail', shell: '>_ shell', runCmd: '⚡ commande', actions: 'actions :', noWriteHint: 'lecture seule (pont sans --write)',
+      depth: 'profondeur', chain: 'chemin', reach: 'joignabilité', logs: '≡ logs', trail: '🕵 CloudTrail', shell: '>_ shell', runCmd: '⚡ commande', actions: 'actions :', noWriteHint: 'lecture seule (pont sans --write)',
       runWrite: 'exécuter (modifie)', runExec: 'exécuter (sur les instances)', opWrite: 'modifie', opExec: 'exécute', opDel: 'supprime (--delete)', runDel: 'supprimer', billed: 'facturé par AWS', everyMin: 'toutes les régions : 15 min au minimum (quotas et appels facturés)',
       menu: '⋯ actions', open: 'ⓘ détail', copyId: 'copier l’ID', copyArn: 'copier l’ARN', copyName: 'copier le nom', filterKind: 'filtrer : ce type', filterVpc: 'filtrer : ce VPC', picked: (n: number) => `${n} sélectionnée(s) · clic droit : actions groupées`,
       allAccts: (n: number) => `tous les comptes (${n})`, accounts: (n: number) => `${n} comptes`, ro: 'lecture seule (rôle assumé)', badAcct: 'session invalide',
@@ -291,7 +291,7 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
       sphereHelp: 'Drag to rotate · wheel or +/- to zoom · arrows: move · shift+arrows: rotate · 0: recenter · click: details. Colour = state, ring = problem; click a state to show only it (several add up). The filter and the types picked in the inventory apply here too.',
       write: 'write (--write)', del: 'delete (--delete)', ssm: 'SSM shell (--ssm)', calls: (n: number, b: number) => `${n} AWS calls · ${b} billed`,
       rels: (n: number) => `${n} linked resource(s)`, noRels: 'No linked resource in the inventory.', out: '→', in: '←', unknown: 'Outside the inventory (other region, other account, type not listed):',
-      depth: 'depth', chain: 'path', logs: '≡ logs', trail: '🕵 CloudTrail', shell: '>_ shell', runCmd: '⚡ command', actions: 'actions:', noWriteHint: 'read-only (bridge without --write)',
+      depth: 'depth', chain: 'path', reach: 'reachability', logs: '≡ logs', trail: '🕵 CloudTrail', shell: '>_ shell', runCmd: '⚡ command', actions: 'actions:', noWriteHint: 'read-only (bridge without --write)',
       runWrite: 'run (changes)', runExec: 'run (on instances)', opWrite: 'changes', opExec: 'runs', opDel: 'deletes (--delete)', runDel: 'delete', billed: 'billed by AWS', everyMin: 'all regions: 15 min at least (quotas and billed calls)',
       menu: '⋯ actions', open: 'ⓘ details', copyId: 'copy the ID', copyArn: 'copy the ARN', copyName: 'copy the name', filterKind: 'filter: this type', filterVpc: 'filter: this VPC', picked: (n: number) => `${n} selected · right click: bulk actions`,
       allAccts: (n: number) => `all accounts (${n})`, accounts: (n: number) => `${n} accounts`, ro: 'read-only (assumed role)', badAcct: 'invalid session',
@@ -312,7 +312,7 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
       sphereHelp: 'Arrastrar para girar · rueda o +/- para zoom · flechas: desplazar · mayús+flechas: girar · 0: recentrar · clic: detalle. Color = estado, anillo = problema; haga clic en un estado para ver solo ese (varios se suman). El filtro y los tipos elegidos en el inventario también se aplican aquí.',
       write: 'escritura (--write)', del: 'eliminación (--delete)', ssm: 'shell SSM (--ssm)', calls: (n: number, b: number) => `${n} llamadas AWS · ${b} facturadas`,
       rels: (n: number) => `${n} recurso(s) vinculado(s)`, noRels: 'Ningún recurso vinculado en el inventario.', out: '→', in: '←', unknown: 'Fuera del inventario (otra región, otra cuenta, tipo no listado):',
-      depth: 'profundidad', chain: 'camino', logs: '≡ logs', trail: '🕵 CloudTrail', shell: '>_ shell', runCmd: '⚡ comando', actions: 'acciones:', noWriteHint: 'solo lectura (puente sin --write)',
+      depth: 'profundidad', chain: 'camino', reach: 'accesibilidad', logs: '≡ logs', trail: '🕵 CloudTrail', shell: '>_ shell', runCmd: '⚡ comando', actions: 'acciones:', noWriteHint: 'solo lectura (puente sin --write)',
       runWrite: 'ejecutar (modifica)', runExec: 'ejecutar (en las instancias)', opWrite: 'modifica', opExec: 'ejecuta', opDel: 'elimina (--delete)', runDel: 'eliminar', billed: 'facturado por AWS', everyMin: 'todas las regiones: 15 min como mínimo (cuotas y llamadas facturadas)',
       menu: '⋯ acciones', open: 'ⓘ detalle', copyId: 'copiar el ID', copyArn: 'copiar el ARN', copyName: 'copiar el nombre', filterKind: 'filtrar: este tipo', filterVpc: 'filtrar: esta VPC', picked: (n: number) => `${n} seleccionado(s) · clic derecho: acciones en grupo`,
       allAccts: (n: number) => `todas las cuentas (${n})`, accounts: (n: number) => `${n} cuentas`, ro: 'solo lectura (rol asumido)', badAcct: 'sesión no válida',
@@ -345,7 +345,8 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
       filterEl.value = filter;
       kind = '';
       setMain('inventory');
-      if (key) { selKey = key; renderInventory(); showRes(inv?.res.find((r) => r.key === key) ?? null); }
+      const r = key ? inv?.res.find((x) => x.key === key) : undefined;
+      if (r) { selKey = r.key; renderInventory(); showRes(r); reveal(r); }
     },
     onMenu: (key, x, y) => { const r = inv?.res.find((v) => v.key === key); if (r) resMenu(r, x, y); },
   });
@@ -353,7 +354,7 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
   let rel: Relations | null = null;
   const ctx: Ctx = {
     lang, bridge: () => bridge, info: () => info, region: () => apiRegion(), inv: () => inv, rel: () => rel,
-    openRes: (key) => { const r = inv?.res.find((x) => x.key === key); if (!r) return; if (main !== 'inventory' && main !== 'sphere') { kind = ''; setMain('inventory'); } selKey = key; renderInventory(); showRes(r, true); },
+    openRes: (key) => { const r = inv?.res.find((x) => x.key === key); if (!r) return; if (main !== 'inventory' && main !== 'sphere') { kind = ''; setMain('inventory'); } selKey = key; renderInventory(); showRes(r, true); reveal(r); },
     msg: (t) => msg(t), refresh: () => refresh(),
     useAccount: (k) => { acctSel.value = k; acctChanged(); },
     reloadInfo: (recheck) => reloadInfo(recheck),
@@ -744,7 +745,34 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
     const t = inv?.res.find((x) => x.key === k);
     if (!t) return;
     showRes(t, true);
-    for (const x of document.querySelectorAll<HTMLElement>('#aws-tbody tr')) x.classList.toggle('sel', x.dataset.key === k);
+    reveal(t);
+  }
+  /** After opening a resource from a link (related resources, graph, paths, 3D, menus): its row is shown (kind chip
+   *  or filter cleared when they hid it), selected and scrolled to in the table, the sphere turns to it, and the
+   *  detail panel comes into view with its title flashed, so the jump is seen */
+  function reveal(r: Res) {
+    if (main === 'inventory' && !rowsNow().some((x) => x.key === r.key)) {
+      kind = '';
+      if (!rowsNow().some((x) => x.key === r.key)) { filterEl.value = ''; filterEl.dispatchEvent(new Event('input')); }
+      renderInventory();
+    }
+    for (const x of document.querySelectorAll<HTMLElement>('#aws-tbody tr[data-key]')) {
+      const on = x.dataset.key === r.key;
+      x.classList.toggle('sel', on || picked.has(x.dataset.key!));
+      if (on) {
+        const box = x.closest('div') as HTMLElement | null;
+        if (box && box.scrollHeight > box.clientHeight) box.scrollTop = Math.max(0, x.offsetTop - box.clientHeight / 3);
+      }
+    }
+    if (main === 'sphere') sphere?.focusItem(r.key);
+    const d = $('aws-detail');
+    $('aws-rels').scrollTop = 0;
+    const top = d.getBoundingClientRect().top;
+    if (top < 0 || top > innerHeight * 0.6) d.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const t = $('aws-dtitle');
+    t.classList.remove('flash');
+    void t.offsetWidth;
+    t.classList.add('flash');
   }
   $('aws-gdepth-label').textContent = T.depth;
   $('aws-gdepth').addEventListener('change', () => { const r = inv?.res.find((x) => x.key === curKey); if (r) renderRels(r); });
@@ -796,6 +824,7 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
     const top: MenuItem[] = [
       { label: T.open, run: () => { closeMenu(); ctx.openRes(r.key); } },
       { label: `⛓ ${T.chain}`, run: () => { closeMenu(); openChain(r.key); } },
+      ...(inv && endpointsOf(inv, r).length ? [{ label: `⇄ ${T.reach}`, run: () => { closeMenu(); setMain('reach', false); reachView.open({ dst: r.key }); } }] : []),
       ...(lgs.length ? [{ label: T.logs, run: () => { closeMenu(); setMain('logs', false); logsView.open({ groups: lgs, region: regionOf(r) }); } }] : []),
       { label: T.trail, run: () => { closeMenu(); setMain('trail', false); trailView.open({ attr: 'ResourceName', value: r.id.startsWith('arn:') || r.kind === 's3 bucket' || r.kind === 'lambda function' ? r.name : r.id, region: regionOf(r) }); } },
       ...(m ? [{ label: T.shell, run: () => { closeMenu(); setMain('ssm', false); ssmView.open({ target: r.id, region: regionOf(r), tab: 'shell' }); } },
@@ -826,6 +855,14 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
   });
   $('aws-rels').addEventListener('contextmenu', (e) => {
     const r = resOf(((e.target as HTMLElement).closest('[data-key]') as HTMLElement | null)?.dataset.key);
+    if (r) { e.preventDefault(); resMenu(r, e.clientX, e.clientY); }
+  });
+  // Any other view showing an inventory resource (reachability hops, CloudTrail events, SSM instances, identity
+  // view…): right click on it gives the same menu, unless the view handled it itself
+  $('aws').addEventListener('contextmenu', (e) => {
+    if (e.defaultPrevented) return;
+    const el = (e.target as HTMLElement).closest('[data-key],[data-open],[data-inv],[data-res]') as HTMLElement | null;
+    const r = resOf(el && (el.dataset.key ?? el.dataset.open ?? el.dataset.inv ?? el.dataset.res));
     if (r) { e.preventDefault(); resMenu(r, e.clientX, e.clientY); }
   });
   let graphHover: Res | null = null;
