@@ -397,18 +397,20 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
   const busy = () => Date.now() - lastUse < 120e3 || !$('aws-detail').hidden || !!document.querySelector('#aws dialog[open]') || !['inventory', 'sphere', '3d'].includes(main);
   /** "*": the regions in use (the scan's, plus the default region; every enabled region before any scan), "**": every
    *  enabled region */
-  const usedRegions = () => { const u = regionsPanel.used(); return u ? info!.regions.filter((r) => u.includes(r) || r === info!.region) : info!.regions; };
-  const regions = () => (regionSel.value === '**' ? info!.regions : regionSel.value === '*' ? usedRegions() : [regionSel.value]);
+  /** enabled regions, less those a policy refuses (region scan) */
+  const enabled = () => { const b = regionsPanel.blocked(); return info!.regions.filter((r) => !b.includes(r) || r === info!.region); };
+  const usedRegions = () => { const u = regionsPanel.used(); return u ? enabled().filter((r) => u.includes(r) || r === info!.region) : enabled(); };
+  const regions = () => (regionSel.value === '**' ? enabled() : regionSel.value === '*' ? usedRegions() : [regionSel.value]);
   const apiRegion = () => (regionSel.value === '*' || regionSel.value === '**' ? info!.region : regionSel.value);
   /** The selector: regions in use first (default region on top), empty ones only on request */
   function fillRegions() {
     if (!info) return;
     const v = regionSel.value || localStorage.getItem(REGION_KEY) || '';
     const u = regionsPanel.used();
-    const list = info.regions.filter((r) => !u || u.includes(r) || r === info!.region || r === v || regionsPanel.showAll)
+    const list = enabled().filter((r) => !u || u.includes(r) || r === info!.region || r === v || regionsPanel.showAll)
       .sort((a, b) => (a === info!.region ? -1 : b === info!.region ? 1 : u ? Number(u.includes(b)) - Number(u.includes(a)) || a.localeCompare(b) : a.localeCompare(b)));
-    regionSel.innerHTML = (u ? `<option value="*">${T.allUsed} (${usedRegions().length})</option><option value="**">${T.allEnabled} (${info.regions.length})</option>`
-      : `<option value="*">${T.allRegions} (${info.regions.length})</option>`) +
+    regionSel.innerHTML = (u ? `<option value="*">${T.allUsed} (${usedRegions().length})</option><option value="**">${T.allEnabled} (${enabled().length})</option>`
+      : `<option value="*">${T.allRegions} (${enabled().length})</option>`) +
       list.map((r) => `<option value="${r}" ${u && !u.includes(r) ? 'class="text-terminal-dim"' : ''}>${r}${u && !u.includes(r) ? ` · ${T.emptyRegion}` : ''}</option>`).join('');
     regionSel.value = v === '*' || (v === '**' && u) || list.includes(v) ? v : info.regions.includes(info.region) ? info.region : '*';
   }
@@ -1095,7 +1097,7 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
     try { detail = await opDetail(bridge, s, o); } catch (e) { box.innerHTML = `<p class="text-terminal-red">${esc((e as Error).message)}</p>`; return; }
     const req = detail.input?.required ?? [];
     const region = pre?.region ?? ($('aws-detail').dataset.region && $('aws-detail').dataset.svc === s ? $('aws-detail').dataset.region! : apiRegion());
-    const sel = `<select data-region class="bg-black/40 border border-terminal-green/40 rounded px-1 text-xs">${info!.regions.map((r) => `<option ${r === region ? 'selected' : ''}>${r}</option>`).join('')}</select>`;
+    const sel = `<select data-region class="bg-black/40 border border-terminal-green/40 rounded px-1 text-xs">${enabled().map((r) => `<option ${r === region ? 'selected' : ''}>${r}</option>`).join('')}</select>`;
     box.innerHTML = `
       <div class="flex flex-wrap items-baseline gap-2 mb-2"><b class="text-terminal-cyan text-sm">${esc(s)}:${esc(o)}</b>${detail.paged ? `<span class="text-terminal-dim">${T.paged}</span>` : ''}</div>
       <p class="text-terminal-dim mb-2 max-h-24 overflow-auto">${esc(detail.doc)}</p>
