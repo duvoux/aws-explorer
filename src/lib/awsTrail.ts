@@ -3,26 +3,27 @@
 // resource pivots the filter on it; resources known to the inventory open in it.
 
 import { call, escapeHtml as esc } from './aws';
+import { DELETE } from './awsHistory';
 import type { Ctx } from './awsWrite';
 
 const ATTRS = ['', 'EventName', 'Username', 'ResourceName', 'ResourceType', 'EventSource', 'AccessKeyId', 'EventId', 'ReadOnly'];
 const L = {
   fr: {
-    attr: 'filtre', none: '(aucun)', value: 'valeur', range: 'période', writes: 'modifications seulement', errors: 'erreurs seulement', max: 'max', every: 'actualisation', off: 'manuelle',
+    attr: 'filtre', none: '(aucun)', value: 'valeur', range: 'période', writes: 'modifications seulement', dels: 'suppressions seulement', errors: 'erreurs seulement', max: 'max', every: 'actualisation', off: 'manuelle',
     search: 'rechercher', time: 'HEURE', event: 'ÉVÉNEMENT', user: 'UTILISATEUR', source: 'SOURCE', res: 'RESSOURCES', ip: 'IP', err: 'ERREUR',
     found: (n: number, s: number, ms: number) => `${n} événement(s)${s !== n ? ` (${s} lus)` : ''} · ${ms} ms`, region: 'région',
     help: 'Événements de gestion des 90 derniers jours dans cette région (IAM, CloudFront, Route 53 : us-east-1). Clic sur une valeur : filtrer dessus ; sur une ligne : le détail.',
     open: 'ouvrir dans l’inventaire',
   },
   en: {
-    attr: 'filter', none: '(none)', value: 'value', range: 'range', writes: 'changes only', errors: 'errors only', max: 'max', every: 'refresh', off: 'manual',
+    attr: 'filter', none: '(none)', value: 'value', range: 'range', writes: 'changes only', dels: 'deletions only', errors: 'errors only', max: 'max', every: 'refresh', off: 'manual',
     search: 'search', time: 'TIME', event: 'EVENT', user: 'USER', source: 'SOURCE', res: 'RESOURCES', ip: 'IP', err: 'ERROR',
     found: (n: number, s: number, ms: number) => `${n} event(s)${s !== n ? ` (${s} read)` : ''} · ${ms} ms`, region: 'region',
     help: 'Management events of the last 90 days in this region (IAM, CloudFront, Route 53: us-east-1). Click a value to filter on it, a row for the details.',
     open: 'open in the inventory',
   },
   es: {
-    attr: 'filtro', none: '(ninguno)', value: 'valor', range: 'periodo', writes: 'solo cambios', errors: 'solo errores', max: 'máx.', every: 'actualización', off: 'manual',
+    attr: 'filtro', none: '(ninguno)', value: 'valor', range: 'periodo', writes: 'solo cambios', dels: 'solo eliminaciones', errors: 'solo errores', max: 'máx.', every: 'actualización', off: 'manual',
     search: 'buscar', time: 'HORA', event: 'EVENTO', user: 'USUARIO', source: 'ORIGEN', res: 'RECURSOS', ip: 'IP', err: 'ERROR',
     found: (n: number, s: number, ms: number) => `${n} evento(s)${s !== n ? ` (${s} leídos)` : ''} · ${ms} ms`, region: 'región',
     help: 'Eventos de gestión de los últimos 90 días en esta región (IAM, CloudFront, Route 53: us-east-1). Clic en un valor para filtrar; en una fila, el detalle.',
@@ -54,6 +55,7 @@ export class TrailView {
           <datalist id="aws-trail-dl"><option>true</option><option>false</option></datalist>
           <label class="text-terminal-dim">${T.range} <select data-t="range" class="${field}">${RANGES.map(([l, h]) => `<option value="${h}" ${h === 24 ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
           <label class="text-terminal-dim flex items-center gap-1"><input data-t="writes" type="checkbox" checked /> ${T.writes}</label>
+          <label class="text-terminal-dim flex items-center gap-1" title="Delete*, Terminate*, Remove*, Deregister*…"><input data-t="dels" type="checkbox" /> ${T.dels}</label>
           <label class="text-terminal-dim flex items-center gap-1"><input data-t="errors" type="checkbox" /> ${T.errors}</label>
           <label class="text-terminal-dim">${T.max} <select data-t="max" class="${field}"><option>50</option><option selected>200</option><option>1000</option><option>5000</option></select></label>
           <label class="text-terminal-dim">${T.every} <select data-t="every" class="${field}"><option value="0">${T.off}</option><option value="15">15 s</option><option value="30">30 s</option><option value="60">1 min</option><option value="300">5 min</option></select></label>
@@ -74,6 +76,8 @@ export class TrailView {
     for (const k of ['attr', 'range', 'max']) this.$(k).addEventListener('change', () => this.load());
     this.$('writes').addEventListener('change', () => this.load());
     this.$('errors').addEventListener('change', () => this.render());
+    // deletions: CloudTrail filters the changes, the page keeps the destructive ones
+    this.$('dels').addEventListener('change', () => { if (this.$<HTMLInputElement>('dels').checked && !this.$<HTMLInputElement>('writes').checked) { this.$<HTMLInputElement>('writes').checked = true; this.load(); } else this.render(); });
     this.$('every').addEventListener('change', () => this.schedule());
     this.$('body').addEventListener('click', (e) => {
       const t = e.target as HTMLElement;
@@ -159,12 +163,12 @@ export class TrailView {
   private ms = 0;
   private render(ms = this.ms) {
     this.ms = ms;
-    const writes = this.$<HTMLInputElement>('writes').checked, errors = this.$<HTMLInputElement>('errors').checked;
-    const list = this.rows.filter((r) => (!writes || !r.ro) && (!errors || r.err));
+    const writes = this.$<HTMLInputElement>('writes').checked, errors = this.$<HTMLInputElement>('errors').checked, dels = this.$<HTMLInputElement>('dels').checked;
+    const list = this.rows.filter((r) => (!writes || !r.ro) && (!errors || r.err) && (!dels || DELETE.test(r.name)));
     const piv = (a: string, v: string, label = v, cls = 'text-terminal-white') => v ? `<span data-pivot="${esc(a)}|${esc(v)}" class="${cls} hover:underline cursor-pointer">${esc(label)}</span>` : '';
     this.$('body').innerHTML = list.map((r) => `<tr data-i="${this.rows.indexOf(r)}" class="${r.err ? 'bg-terminal-red/10' : ''}">
       <td class="text-terminal-dim">${esc(new Date(r.time).toLocaleString(this.ctx.lang))}</td>
-      <td>${piv('EventName', r.name, r.name, r.ro ? 'text-terminal-dim' : 'text-terminal-yellow')}</td>
+      <td>${piv('EventName', r.name, r.name, r.ro ? 'text-terminal-dim' : DELETE.test(r.name) ? 'text-terminal-red' : 'text-terminal-yellow')}</td>
       <td>${piv('Username', r.user)}</td>
       <td>${piv('EventSource', r.source + '.amazonaws.com', r.source, 'text-terminal-dim')}</td>
       <td>${r.res.slice(0, 4).map((x) => { const k = this.findRes(x.name); return `<span data-pivot="ResourceName|${esc(x.name)}" ${k ? `data-known="1" data-key="${esc(k.key)}"` : ''} title="${esc(x.type)}${k ? ' · ' + esc(this.T.open) : ''}" class="${k ? 'text-terminal-cyan underline' : 'text-terminal-white'} cursor-pointer">${esc(x.name.length > 50 ? '…' + x.name.slice(-48) : x.name)}</span>`; }).join(' ')}${r.res.length > 4 ? ` +${r.res.length - 4}` : ''}</td>

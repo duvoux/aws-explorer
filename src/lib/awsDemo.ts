@@ -10,6 +10,8 @@
 // no IAM OIDC provider for the cluster; and on the identity side, a console user without MFA, a 400-day-old access key, a role anyone can
 // assume and a "*:*" policy.
 
+import { isBilled, type OpCount } from './awsCost';
+
 type J = any;
 const ACCOUNT = '123456789012';
 const REGION = 'eu-west-3';
@@ -63,11 +65,13 @@ const insts: Inst[] = [
   { id: 'i-0a1b2c3d4e5f60102', name: 'web-2', type: 't3.small', az: AZ[1], subnet: PRV[1].id, ip: '10.0.11.37', sgs: [SG.web], state: 'running', launch: T0 - 9 * D, region: REGION, asg: 'shop-web', role: 'shop-web', vol: 'vol-0a1b2c3d4e5f60202', volGiB: 20 },
   { id: 'i-0a1b2c3d4e5f60103', name: 'bastion', type: 't2.micro', az: AZ[0], subnet: PUB[0].id, ip: '10.0.0.12', pub: '15.237.88.41', sgs: [SG.bastion], state: 'running', launch: T0 - 412 * D, region: REGION, role: 'shop-web', vol: 'vol-0a1b2c3d4e5f60203', volGiB: 8 },
   { id: 'i-0a1b2c3d4e5f60104', name: 'batch-worker', type: 'c6i.large', az: AZ[1], subnet: PRV[1].id, ip: '10.0.11.80', sgs: [SG.app], state: 'stopped', launch: T0 - 40 * D, region: REGION, vol: 'vol-0a1b2c3d4e5f60204', volGiB: 50 },
+  // terminated 50 minutes ago by someone (CloudTrail says who: the history of the detail panel)
+  { id: 'i-0c4a7e19b2d3f60106', name: 'canary-3', type: 't3.micro', az: AZ[0], subnet: PRV[0].id, ip: '10.0.10.66', sgs: [SG.web], state: 'terminated', launch: T0 - 2 * H - 10 * MIN, region: REGION, vol: 'vol-0c4a7e19b2d3f60206', volGiB: 8 },
   // problem: forgotten in another region, running for months
   { id: 'i-0f9e8d7c6b5a40105', name: 'perf-test-old', type: 'm5.2xlarge', az: 'eu-west-1b', subnet: 'subnet-0de1000000000f01', ip: '172.31.20.5', pub: '34.243.17.92', sgs: ['sg-0d1e2f3a4b5c6d707'], state: 'running', launch: T0 - 214 * D, region: OTHER, vol: 'vol-0f9e8d7c6b5a40205', volGiB: 100 },
 ];
 interface Vol { VolumeId: string; Size: number; VolumeType: string; State: string; Encrypted: boolean; CreateTime: string; AvailabilityZone: string; Attachments: J[]; Tags: J[]; region: string }
-const vols: Vol[] = insts.map((i) => ({
+const vols: Vol[] = insts.filter((i) => i.state !== 'terminated').map((i) => ({
   VolumeId: i.vol, Size: i.volGiB, VolumeType: 'gp3', State: 'in-use', Encrypted: i.region === REGION, CreateTime: iso(i.launch), AvailabilityZone: i.az,
   Attachments: [{ InstanceId: i.id, Device: '/dev/xvda', State: 'attached', DeleteOnTermination: true, VolumeId: i.vol }], Tags: tagList({ Name: `${i.name}-root` }), region: i.region,
 }));
@@ -197,6 +201,10 @@ const trail: Ev[] = [
   { name: 'CreateBucket', source: 's3', user: 'ci-deploy', at: T0 - 2 * D - 3 * H + 40 * S, res: [{ type: 'AWS::S3::Bucket', name: 'acme-shop-reports' }], ip: '13.38.2.91', err: 'BucketAlreadyExists' },
   { name: 'UpdateService', source: 'ecs', user: 'ci-deploy', at: T0 - 3 * D, res: [{ type: 'AWS::ECS::Service', name: 'payments-api' }], ip: '13.38.2.91' },
   { name: 'StopInstances', source: 'ec2', user: 'alice', at: T0 - 61 * D, res: [{ type: 'AWS::EC2::Instance', name: 'i-0f9e8d7c6b5a40105' }], ip: '81.250.130.9', region: OTHER, err: 'UnauthorizedOperation' },
+  { name: 'RunInstances', source: 'ec2', user: 'ci-deploy', at: T0 - 2 * H - 10 * MIN, res: [{ type: 'AWS::EC2::Instance', name: 'i-0c4a7e19b2d3f60106' }], ip: '13.38.2.91', req: { instanceType: 't3.micro', minCount: 1, maxCount: 1 } },
+  { name: 'CreateTags', source: 'ec2', user: 'ci-deploy', at: T0 - 2 * H - 9 * MIN, res: [{ type: 'AWS::EC2::Instance', name: 'i-0c4a7e19b2d3f60106' }], ip: '13.38.2.91', req: { tags: { Name: 'canary-3' } } },
+  { name: 'TerminateInstances', source: 'ec2', user: 'jdoe', at: T0 - 50 * MIN, res: [{ type: 'AWS::EC2::Instance', name: 'i-0c4a7e19b2d3f60106' }], ip: '81.250.130.7', req: { instancesSet: { items: [{ instanceId: 'i-0c4a7e19b2d3f60106' }] } } },
+  { name: 'RunInstances', source: 'ec2', user: 'ci-deploy', at: T0 - 9 * D, res: [{ type: 'AWS::EC2::Instance', name: 'i-0a1b2c3d4e5f60101' }, { type: 'AWS::EC2::Instance', name: 'i-0a1b2c3d4e5f60102' }], ip: '13.38.2.91', req: { instanceType: 't3.small', minCount: 2, maxCount: 2 } },
   { name: 'GetCallerIdentity', source: 'sts', user: 'demo', at: T0 - 2 * MIN, res: [], ro: true, ip: '127.0.0.1' },
 ];
 const CT_SRC = (s: string) => (s === 'signin' ? 'signin.amazonaws.com' : `${s}.amazonaws.com`);
@@ -1149,6 +1157,7 @@ function liveTail(body: J, signal?: AbortSignal): ReadableStream<Uint8Array> {
 
 // ── The bridge ──
 let calls = 0, billed = 0;
+const billedOps: OpCount = {};
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 const fail = (e: unknown) => {
   if (e instanceof DemoError) return json(e.status, { status: 'Failure', code: e.status, awsCode: e.code, message: e.message });
@@ -1156,14 +1165,19 @@ const fail = (e: unknown) => {
 };
 const info = () => ({
   version: '2', account: ACCOUNT, arn: ME, profile: 'demo', region: REGION, endpoint: '', showEnv: false, maxItems: 1000, regions: REGIONS, write: true, ssm: true, delete: true,
-  calls, billed, default: 'demo', assumeRole: '',
+  calls, billed, billedOps, default: 'demo', assumeRole: '',
   accounts: [{ key: 'demo', profile: 'demo', account: ACCOUNT, arn: ME, region: REGION, ok: true, error: '', readonly: false, via: '' }],
 });
 
 async function doCall(body: J, write: boolean) {
   const service = String(body.service ?? ''), op = String(body.op ?? ''), region = String(body.region || REGION), p = body.params ?? {};
   calls++;
-  if (service === 'ce') billed++;
+  if (isBilled(service, op)) {
+    billed++;
+    const v = (billedOps[`${service}:${op}`] ??= [0, 0]);
+    v[0]++;
+    v[1] += op === 'GetMetricData' ? Math.max(1, (p.MetricDataQueries ?? []).length) : 1;
+  }
   const kind = await kindOf(service, op);
   const key = `${service}:${op}`;
   if (kind === 'denied') throw new DemoError(403, 'BridgeDenied', `${service}:${op} is never run by the bridge: it hands out a secret or access, reads the content of your data, or changes something although named like a read`);

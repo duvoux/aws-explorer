@@ -15,8 +15,12 @@ export interface BridgeInfo {
   showEnv: boolean; maxItems: number; regions: string[];
   /** --write: changes (never deletions); --ssm: shell and Run Command in instances */
   write?: boolean; ssm?: boolean; delete?: boolean;
+  /** --all: --write, --delete and --ssm at once */
+  all?: boolean;
   /** calls made by the bridge since it started, and how many of them AWS bills */
   calls?: number; billed?: number;
+  /** the billed ones per service:op: [requests, units] (lib/awsCost.ts) */
+  billedOps?: Record<string, [number, number]>;
   /** every account the bridge can use (--profile repeated, --all-profiles, roles assumed with --assume-role) */
   accounts?: AcctInfo[]; default?: string; assumeRole?: string;
   /** the account in use is an assumed role: read-only whatever --write and --ssm say (set by the page) */
@@ -727,6 +731,11 @@ export function arnKind(arn: string): string {
 /** Runs the whole inventory with a few calls in flight at once; failures are collected, not fatal.
  *  Sources first (one List / Describe per type and region), then what hangs off a parent (ECS services and tasks,
  *  listeners, target health, EFS mount targets, EKS node groups), then every other tagged resource of the account. */
+/** the calls an inventory of these regions makes, before ECS and the follow-ups (for the cost estimate) */
+export const inventoryPlan = (regions: string[]) =>
+  SOURCES.filter((s) => s.kind !== 'ecs cluster' && s.kind !== '*').flatMap((s) => regionsFor(s, regions).map(() => ({ service: s.service, op: s.op })))
+    .concat(regions.flatMap(() => [{ service: 'ecs', op: 'ListClusters' }, { service: 'resourcegroupstaggingapi', op: 'GetResources' }]));
+
 export async function inventory(b: Bridge, regions: string[], onProgress?: (done: number, total: number) => void, signal?: AbortSignal,
   acct: { key: string; id: string; prefix: boolean } = { key: '', id: '', prefix: false }): Promise<Inventory> {
   // every call of this inventory goes to one account (several inventories run at once in "all accounts")

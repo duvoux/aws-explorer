@@ -28,7 +28,9 @@ the answers on http://127.0.0.1:<port> to the /aws page only:
     with the operation's name (a call without it is refused). Still never: CloudTrail, AWS Config,
     GuardDuty, Security Hub (your audit trail) and closing or leaving the organization;
   - --ssm adds a shell in your instances (SSM Session Manager, relayed here) and SSM Run Command
-    (SendCommand, automations): root on the instance, so it is a flag of its own;
+    (SendCommand, automations): root on the instance, so it is a flag of its own. Sessions that your Session
+    Manager preferences encrypt with a KMS key work too: the bridge asks KMS for the session key
+    (kms:GenerateDataKey on that key, with your rights) and encrypts the shell with AES-GCM;
   - secret values in answers are replaced by <redacted> (secret keys, session tokens, passwords, API and
     stream keys, shared secrets, signed links…), and so are environment variable values (Lambda, ECS, Batch,
     CodeBuild, Amplify, App Runner, SageMaker) unless --show-env;
@@ -41,7 +43,8 @@ Nothing goes through duvoux.net: the page talks to this bridge from your browser
 Some calls are billed by AWS (Cost Explorer, Logs Insights, Live Tail…): the page only makes the ones
 you ask for, plus an inventory made of List / Describe calls: free, except those of the services billed per
 request (Secrets Manager, KMS, S3, SQS, CloudWatch: fractions of a cent).
-Stop it with Ctrl+C. Python 3.8+ and boto3 (pip3 install boto3); nothing else.
+Stop it with Ctrl+C. Python 3.8+ and boto3 (pip3 install boto3); nothing else (the `cryptography` package, if
+installed, makes the shell of KMS-encrypted sessions faster).
 """
 
 import argparse
@@ -163,7 +166,8 @@ ENV_KEYS = {"Environment", "environmentVariables", "EnvironmentVariables", "Runt
             "environment"}
 # Read calls AWS bills per request (beyond free tiers) or per data scanned / minute: counted apart
 BILLED = {"secretsmanager", "kms", "s3", "sqs", "cloudwatch", "ce", "pricing", "athena", "logs:StartQuery",
-          "logs:StartLiveTail", "cloudtrail:StartQuery", "s3control", "macie2", "comprehend", "translate"}
+          "logs:StartLiveTail", "cloudtrail:StartQuery", "s3control", "macie2", "comprehend", "translate",
+          "ec2:StartNetworkInsightsAnalysis", "ec2:StartNetworkInsightsAccessScopeAnalysis"}
 
 
 def billed(service, op):
@@ -266,13 +270,25 @@ def parse_args():
     p.add_argument("--ssm", action="store_true", help="allow a shell in instances (SSM Session Manager) and SSM Run Command")
     p.add_argument("--delete", action="store_true", help="allow the operations that delete, terminate, detach, revoke… "
                    "(each confirmed in the page by typing the resource's name)")
+    p.add_argument("--environment", metavar="PATH",
+                   help="image for the reflections of the 3D view (.env, .hdr, or an equirectangular .jpg/.png, 32 MB max), "
+                        "served read-only to the page on GET /environment; default: ~/.config/aws-explorer/environment.env|hdr|jpg|png if it exists")
+    p.add_argument("--background", metavar="PATH",
+                   help="picture behind the sphere and 3D views (.jpg/.png, 32 MB max), served read-only to the page on "
+                        "GET /background; default: ~/.config/aws-explorer/background.jpg|jpeg|png if it exists")
     p.add_argument("--origin", action="append", default=[],
                    help="extra allowed page origin, e.g. http://localhost:4321 for `make dev`")
     p.add_argument("--no-default-origin", action="store_true",
                    help="do not allow https://duvoux.net: only the --origin pages (your own build of the page)")
     p.add_argument("--exit-on-stdin-eof", action="store_true",
                    help="stop when standard input closes (used by the desktop app, so the bridge never outlives it)")
-    return p.parse_args()
+    p.add_argument("--all", action="store_true", help="every action the bridge offers, as --write --delete --ssm (not --show-env: give it yourself)")
+    a = p.parse_args()
+    if a.all:  # a shortcut, said out loud: what it turns on is printed at startup and shown in the page
+        for k in ('write', 'delete', 'ssm'):
+            setattr(a, k, True)
+        print("--all: --write --delete --ssm" + (" (not --show-env)"))
+    return a
 
 
 class Account:
@@ -295,12 +311,24 @@ class Account:
 
 
 class Aws:
+    def count(self, service, op, params):
+        """one more request to AWS; the billed ones are kept per service:op (units: metrics asked for by GetMetricData)"""
+        with self.count_lock:
+            self.calls += 1
+            if billed(service, op):
+                self.billed += 1
+                v = self.billed_ops.setdefault(f"{service}:{op}", [0, 0])
+                v[0] += 1
+                v[1] += max(1, len((params or {}).get("MetricDataQueries") or []) if op == "GetMetricData" else 1)
+
     def __init__(self, args):
         self.args = args
         self.lock = threading.Lock()
         self.clients = {}
         self.catalog = None
         self.calls, self.billed = 0, 0
+        self.count_lock = threading.Lock()
+        self.billed_ops = {}  # "service:op" -> [calls, units] (units: metrics asked for by GetMetricData), for the page's cost estimate
         self.config = Config(retries={"max_attempts": 4, "mode": "adaptive"}, connect_timeout=8, read_timeout=40,
                              user_agent_extra="duvoux-aws-bridge/" + VERSION)
         self.accounts = {}
@@ -353,6 +381,8 @@ class Aws:
                 if self.args.endpoint_url:
                     kw["endpoint_url"] = self.args.endpoint_url
                 c = self.clients[k] = a.session.client(service, **kw)
+                # every request sent to AWS is counted here, pages of a listing included
+                c.meta.events.register("before-parameter-build", lambda params, model, _s=service, **_: self.count(_s, model.name, params))
             return c
 
     def assume(self, account_id, via, renew=None):
@@ -476,9 +506,6 @@ class Aws:
         name = next((k for k, v in c.meta.method_to_api_mapping.items() if v == op), op)
         t = time.time()
         truncated = False
-        with self.lock:
-            self.calls += 1
-            self.billed += billed(service, op)
         if write:
             line = json.dumps(params, separators=(",", ":"), default=str)
             who = f"{a.key} {a.account}" if len(self.accounts) > 1 else region
@@ -517,9 +544,6 @@ def live_tail(aws, region, body, out):
             kw[api] = v
     if body.get("pattern"):
         kw["logEventFilterPattern"] = str(body["pattern"])[:1024]
-    with aws.lock:
-        aws.calls += 1
-        aws.billed += 1
     r = aws.client("logs", region, body.get("account") or "").start_live_tail(**kw)
     stream = r["responseStream"]
     print(f"{now()} live tail {', '.join(g.split(':log-group:')[-1].rstrip(':*') for g in groups)} [{region}]")
@@ -641,6 +665,132 @@ def ssm_parse(d):
             "payload": d[hl + 4:hl + 4 + plen]}
 
 
+# ── AES-GCM for sessions encrypted with KMS (Session Manager preferences: kmsKeyId). The `cryptography`
+# package when it is installed, else this plain-Python AES (encryption only, which is all GCM needs). ──
+def _aes_tables():
+    sbox, p, q = [0] * 256, 1, 1
+    while True:  # S-box from the multiplicative inverse in GF(2^8) and the affine map
+        p ^= ((p << 1) ^ (0x1B if p & 0x80 else 0)) & 0xFF
+        q ^= q << 1
+        q ^= q << 2
+        q ^= q << 4
+        q &= 0xFF
+        q ^= 0x09 if q & 0x80 else 0
+        r = lambda v, n: ((v << n) | (v >> (8 - n))) & 0xFF  # noqa: E731
+        sbox[p] = q ^ r(q, 1) ^ r(q, 2) ^ r(q, 3) ^ r(q, 4) ^ 0x63
+        if p == 1:
+            break
+    sbox[0] = 0x63
+    x2 = lambda v: ((v << 1) ^ (0x1B if v & 0x80 else 0)) & 0xFF  # noqa: E731
+    t0 = [(x2(s) << 24) | (s << 16) | (s << 8) | (x2(s) ^ s) for s in sbox]
+    rot = lambda t, n: [((v >> n) | (v << (32 - n))) & 0xFFFFFFFF for v in t]  # noqa: E731
+    return sbox, t0, rot(t0, 8), rot(t0, 16), rot(t0, 24)
+
+
+class _Aes:
+    TABLES = None
+
+    def __init__(self, key):
+        if _Aes.TABLES is None:
+            _Aes.TABLES = _aes_tables()
+        sb = _Aes.TABLES[0]
+        nk = len(key) // 4
+        self.nr = nk + 6
+        w = list(struct.unpack(f">{nk}I", key))
+        rc = 1
+        for i in range(nk, 4 * (self.nr + 1)):
+            t = w[i - 1]
+            if i % nk == 0:
+                t = ((sb[(t >> 16) & 255] << 24) | (sb[(t >> 8) & 255] << 16) | (sb[t & 255] << 8) | sb[t >> 24]) ^ (rc << 24)
+                rc = ((rc << 1) ^ (0x1B if rc & 0x80 else 0)) & 0xFF
+            elif nk > 6 and i % nk == 4:
+                t = (sb[t >> 24] << 24) | (sb[(t >> 16) & 255] << 16) | (sb[(t >> 8) & 255] << 8) | sb[t & 255]
+            w.append(w[i - nk] ^ t)
+        self.w = w
+
+    def block(self, b):
+        sb, t0, t1, t2, t3 = _Aes.TABLES
+        w = self.w
+        s0, s1, s2, s3 = (v ^ w[i] for i, v in enumerate(struct.unpack(">4I", b)))
+        k = 4
+        for _ in range(self.nr - 1):
+            s0, s1, s2, s3 = (
+                t0[s0 >> 24] ^ t1[(s1 >> 16) & 255] ^ t2[(s2 >> 8) & 255] ^ t3[s3 & 255] ^ w[k],
+                t0[s1 >> 24] ^ t1[(s2 >> 16) & 255] ^ t2[(s3 >> 8) & 255] ^ t3[s0 & 255] ^ w[k + 1],
+                t0[s2 >> 24] ^ t1[(s3 >> 16) & 255] ^ t2[(s0 >> 8) & 255] ^ t3[s1 & 255] ^ w[k + 2],
+                t0[s3 >> 24] ^ t1[(s0 >> 16) & 255] ^ t2[(s1 >> 8) & 255] ^ t3[s2 & 255] ^ w[k + 3])
+            k += 4
+        f = lambda a, b, c, d: (sb[a >> 24] << 24) | (sb[(b >> 16) & 255] << 16) | (sb[(c >> 8) & 255] << 8) | sb[d & 255]  # noqa: E731
+        return struct.pack(">4I", f(s0, s1, s2, s3) ^ w[k], f(s1, s2, s3, s0) ^ w[k + 1],
+                           f(s2, s3, s0, s1) ^ w[k + 2], f(s3, s0, s1, s2) ^ w[k + 3])
+
+
+class AesGcm:
+    """AES-GCM with a 12-byte nonce and no associated data (what the session-manager protocol uses)."""
+
+    def __init__(self, key):
+        try:
+            from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+            self.fast = AESGCM(key)
+            return
+        except ImportError:
+            self.fast = None
+        self.aes = _Aes(key)
+        v = [int.from_bytes(self.aes.block(bytes(16)), "big")]  # H·x^i, i = 0..127
+        for _ in range(127):
+            h = v[-1]
+            v.append((h >> 1) ^ (0xE1 << 120 if h & 1 else 0))
+        self.tab = []  # per byte position, the product of H by each of the 256 byte values
+        for p in range(16):
+            t = [0] * 256
+            for j in range(7, -1, -1):  # smallest bit first: t[b] is ready for every b < bit
+                bit, vj = 0x80 >> j, v[8 * p + j]
+                for b in range(bit):
+                    t[bit | b] = t[b] ^ vj
+            self.tab.append(t)
+
+    def _ghash(self, data):
+        y, tab = 0, self.tab
+        for i in range(0, len(data), 16):
+            x = (y ^ int.from_bytes(data[i:i + 16].ljust(16, b"\0"), "big")).to_bytes(16, "big")
+            y = 0
+            for p in range(16):
+                y ^= tab[p][x[p]]
+        x = (y ^ (len(data) * 8)).to_bytes(16, "big")  # length block: 0 bits of associated data, then the text's
+        y = 0
+        for p in range(16):
+            y ^= tab[p][x[p]]
+        return y
+
+    def _ctr(self, nonce, data):
+        out = bytearray()
+        for i in range(0, len(data), 16):
+            ks = self.aes.block(nonce + struct.pack(">I", 2 + i // 16))
+            c = data[i:i + 16]
+            out += (int.from_bytes(c, "big") ^ int.from_bytes(ks[:len(c)], "big")).to_bytes(len(c), "big")
+        return bytes(out)
+
+    def _tag(self, nonce, ct):
+        return (self._ghash(ct) ^ int.from_bytes(self.aes.block(nonce + b"\0\0\0\1"), "big")).to_bytes(16, "big")
+
+    def seal(self, data):
+        nonce = os.urandom(12)
+        if self.fast:
+            return nonce + self.fast.encrypt(nonce, data, None)
+        ct = self._ctr(nonce, data)
+        return nonce + ct + self._tag(nonce, ct)
+
+    def open(self, data):
+        if len(data) < 28:
+            raise ValueError("encrypted payload too short")
+        nonce, ct, tag = data[:12], data[12:-16], data[-16:]
+        if self.fast:
+            return self.fast.decrypt(nonce, ct + tag, None)
+        if not hmac.compare_digest(self._tag(nonce, ct), tag):
+            raise ValueError("encrypted payload: bad tag")
+        return self._ctr(nonce, ct)
+
+
 class SsmShell:
     """A shell in an instance: StartSession, then the data channel; the page reads the output and sends keys."""
     sessions = {}
@@ -654,6 +804,7 @@ class SsmShell:
         self.out = queue.Queue()
         self.seq, self.expect, self.pending = 0, 0, {}
         self.sized, self.closed = False, False
+        self.enc = self.dec = None  # AES-GCM keys when the session is encrypted with KMS
         self.slock_in = threading.Lock()
         try:
             self.ws = Ws(r["StreamUrl"])
@@ -670,6 +821,8 @@ class SsmShell:
         threading.Thread(target=self.keepalive, daemon=True).start()
 
     def send_input(self, data, ptype=1):
+        if self.enc and ptype == 1:  # only the keys are encrypted, not the size nor the handshake
+            data = self.enc.seal(data)
         with self.slock_in:
             self.ws.send(ssm_msg("input_stream_data", self.seq, 1 if self.seq == 0 else 0, ptype, data))
             self.seq += 1
@@ -679,24 +832,72 @@ class SsmShell:
         self.sized = True
         self.send_input(json.dumps({"cols": cols, "rows": rows}).encode(), 3)
 
+    def kms_keys(self, params):
+        """Session encrypted with KMS: a 64-byte data key from kms:GenerateDataKey (with your rights) bound to this
+        session and instance; its first half decrypts what the agent sends, the second encrypts what goes to it.
+        The agent gets the encrypted copy and asks KMS for the plaintext with the instance role."""
+        key_id = (params or {}).get("KMSKeyId") or ""
+        try:
+            r = self.aws.client("kms", self.region, self.account).generate_data_key(
+                KeyId=key_id, NumberOfBytes=64,
+                EncryptionContext={"aws:ssm:SessionId": self.id, "aws:ssm:TargetId": self.target})
+        except ClientError as e:
+            err = e.response.get("Error", {})
+            code = err.get("Code", "")
+            why = (f"you are not allowed kms:GenerateDataKey on {key_id} (key policy or IAM): {err.get('Message', '')}"
+                   if code in ("AccessDeniedException", "AccessDenied") else f"kms:GenerateDataKey on {key_id}: {code} {err.get('Message', '')}")
+            raise RuntimeError(why) from None
+        except BotoCoreError as e:
+            raise RuntimeError(f"kms:GenerateDataKey on {key_id}: {e}") from None
+        plain = r["Plaintext"]
+        half = len(plain) // 2
+        self.dec, enc = AesGcm(plain[:half]), AesGcm(plain[half:])
+        print(f"{now()} SSM  session {self.id} encrypted with KMS key {key_id}")
+        return r["CiphertextBlob"], enc
+
     def handle(self, m):
         p, pt = m["payload"], m["ptype"]
+        if self.dec and pt in (1, 11, 12):  # output, stderr, exit code
+            try:
+                p = self.dec.open(p)
+            except Exception:  # noqa: BLE001
+                self.out.put(b"\r\n\x1b[31m[aws-bridge: an encrypted message from the agent cannot be decrypted]\x1b[0m\r\n")
+                return
         if pt in (1, 11):  # output, stderr
             if not self.sized:
                 self.resize(*self.size)
             self.out.put(p)
         elif pt == 5:  # handshake request
             req = json.loads(p or b"{}")
-            done, errors = [], []
+            done, errors, enc = [], [], None
             for a in req.get("RequestedClientActions") or []:
                 t = a.get("ActionType")
                 if t == "SessionType":
                     done.append({"ActionType": t, "ActionStatus": 1})
-                else:  # KMSEncryption…: not supported here
-                    done.append({"ActionType": t, "ActionStatus": 2, "Error": f"{t} is not supported by aws-bridge"})
+                elif t == "KMSEncryption":
+                    try:
+                        blob, enc = self.kms_keys(a.get("ActionParameters"))
+                        done.append({"ActionType": t, "ActionStatus": 1,
+                                     "ActionResult": {"KMSCipherTextKey": base64.b64encode(blob).decode()}})
+                    except RuntimeError as e:
+                        done.append({"ActionType": t, "ActionStatus": 2, "Error": str(e)})
+                        errors.append(str(e))
+                        print(f"{now()} SSM  session {self.id}: {e}")
+                        self.out.put(f"\r\n\x1b[31m[aws-bridge: this session is encrypted with KMS (Session Manager preferences) "
+                                     f"and the key cannot be made: {e}]\x1b[0m\r\n".encode())
+                else:
+                    done.append({"ActionType": t, "ActionStatus": 3, "Error": f"{t} is not supported by aws-bridge"})
                     errors.append(f"{t} is not supported by aws-bridge")
                     self.out.put(f"\r\n[aws-bridge: the session asks for {t}, which the bridge does not support]\r\n".encode())
             self.send_input(json.dumps({"ClientVersion": "1.2.0.0", "ProcessedClientActions": done, "Errors": errors}).encode(), 6)
+            self.enc = enc  # what goes to the agent is encrypted from now on
+        elif pt == 8 and self.dec and self.enc:  # encryption challenge: decrypt it, encrypt it again, send it back
+            try:
+                c = self.enc.seal(self.dec.open(base64.b64decode(json.loads(p)["Challenge"])))
+            except Exception:  # noqa: BLE001 - wrong key: the agent closes the session
+                self.out.put(b"\r\n\x1b[31m[aws-bridge: the agent's encryption challenge cannot be decrypted]\x1b[0m\r\n")
+                return
+            self.send_input(json.dumps({"Challenge": base64.b64encode(c).decode()}).encode(), 9)
         elif pt == 7:  # handshake complete
             self.resize(*self.size)
             msg = (json.loads(p or b"{}").get("CustomerMessage") or "").strip()
@@ -762,6 +963,45 @@ class SsmShell:
     def get(cls, key):
         with cls.slock:
             return cls.sessions.get(key)
+
+
+# ── Images of the views (served read-only on GET /environment and GET /background) ──
+ENV_TYPES = {".env": "application/octet-stream", ".hdr": "image/vnd.radiance", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png"}
+ENV_MAGIC = {".env": (b"\x86\x16\x87\x96\xf6\xd6\x96\x36",), ".hdr": (b"#?RADIANCE", b"#?RGBE"), ".jpg": (b"\xff\xd8\xff",),
+             ".jpeg": (b"\xff\xd8\xff",), ".png": (b"\x89PNG\r\n\x1a\n",)}
+ENV_MAX = 32 * 2**20
+BG_TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png"}
+
+
+def env_path(arg, name, stem="environment", types=ENV_TYPES):
+    """--environment / --background, else ~/.config/<name>/<stem>.<ext> if one exists, else None"""
+    if arg:
+        return os.path.abspath(os.path.expanduser(arg))
+    base = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), name)
+    for ext in types:
+        p = os.path.join(base, stem + ext)
+        if os.path.isfile(p):
+            return p
+    return None
+
+
+def env_read(path, types=ENV_TYPES, what="environment"):
+    """(bytes, content type), or (None, why): only that one file, of a known type, under 32 MB"""
+    if not path:
+        return None, f"no {what} image (--{what} PATH, or {what}.{'|'.join(t.lstrip('.') for t in types)} in the bridge's config folder)"
+    ext = os.path.splitext(path)[1].lower()
+    if ext not in types:
+        return None, f"{what} image: {', '.join(types)} only"
+    try:
+        with open(path, "rb") as f:
+            data = f.read(ENV_MAX + 1)
+    except OSError as e:
+        return None, f"{what} image: {e.strerror}"
+    if len(data) > ENV_MAX:
+        return None, f"{what} image over 32 MB"
+    if not data.startswith(ENV_MAGIC[ext]):
+        return None, f"{what} image: not a {ext} file"
+    return data, types[ext]
 
 
 def make_handler(cfg, aws):
@@ -834,7 +1074,22 @@ def make_handler(cfg, aws):
                 return self.reply(200, {**cfg["info"], "account": d.account, "arn": d.arn, "profile": d.profile, "region": d.region,
                                         "default": d.key, "accounts": [a.public() for a in aws.accounts.values()],
                                         "assumeRole": aws.args.assume_role or "", "regions": cfg["regions"],
-                                        "calls": aws.calls, "billed": aws.billed})
+                                        "calls": aws.calls, "billed": aws.billed, "billedOps": dict(aws.billed_ops)})
+            if u.path in ("/environment", "/background"):
+                data, kind = (env_read(cfg["environment"]) if u.path == "/environment"
+                              else env_read(cfg["background"], BG_TYPES, "background"))
+                if data is None:
+                    return self.fail(404, kind)
+                self.send_response(200)
+                self.send_header("Access-Control-Allow-Origin", self.headers["Origin"])
+                self.send_header("Vary", "Origin")
+                self.send_header("Content-Type", kind)
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.end_headers()
+                self.wfile.write(data)
+                return
             if u.path == "/services":
                 return self.reply(200, {"services": aws.services()})
             if u.path == "/op":
@@ -1049,8 +1304,9 @@ def main():
     if not origins:
         sys.exit("--no-default-origin: give the page that may use the bridge with --origin (e.g. http://localhost:4321)")
     info = {"version": VERSION, "endpoint": args.endpoint_url or "", "showEnv": args.show_env, "maxItems": args.max_items,
-            "write": args.write, "ssm": args.ssm, "delete": args.delete}
-    cfg = {"token": token, "origins": origins, "info": info, "regions": regions,
+            "write": args.write, "ssm": args.ssm, "delete": args.delete, "all": args.all}
+    cfg = {"token": token, "origins": origins, "info": info, "regions": regions, "environment": env_path(args.environment, "aws-explorer"),
+        "background": env_path(args.background, "aws-explorer", "background", BG_TYPES),
            "hosts": {f"127.0.0.1:{args.port}", f"localhost:{args.port}"}}
     try:
         server = ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(cfg, aws))
@@ -1069,6 +1325,9 @@ def main():
         print("  --delete: deletions are allowed, each one confirmed in the page by typing the resource's name.")
     if args.write or args.ssm or args.delete:
         print("Every change, command and shell started from the page is printed below.")
+    print(f"3D reflections: {cfg['environment']}" if cfg["environment"] else "3D reflections: the page's own image (--environment PATH to serve another)")
+    if cfg["background"]:
+        print(f"View background: {cfg['background']}")
     links = ([PAGE] if default_origins else []) + [f"{o}/aws" for o in sorted(origins - default_origins)]
     for i, page in enumerate(links):
         print(f"{'Open:' if i == 0 else '  or:'} {page}#bridge=127.0.0.1:{args.port}&token={token}")
