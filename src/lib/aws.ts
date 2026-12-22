@@ -32,7 +32,9 @@ export interface OpInfo { name: string; required: string[]; kind?: OpKind; bille
 export interface ServiceInfo { name: string; full: string; global: boolean; protocol: string; ops: OpInfo[]; all: number }
 export interface Shape { type: string; enum?: string[]; members?: Record<string, Shape>; required?: string[]; member?: Shape }
 export interface OpDetail { service: string; op: string; input: Shape | null; doc: string; paged: boolean; kind?: OpKind }
-export interface CallResult { result: any; truncated: boolean; ms: number }
+export interface CallResult { result: any; truncated: boolean; ms: number;
+  /** answered from the bridge's cache: age of the answer in seconds */
+  cached?: number }
 
 const KEY = 'aws-bridge';
 
@@ -441,6 +443,14 @@ export const SOURCES: Source[] = [
   {
     service: 'ec2', kind: 'tgw attachment', op: 'DescribeTransitGatewayAttachments',
     rows: (r) => (r.TransitGatewayAttachments ?? []).map((x: any) => ({ ...base, id: x.TransitGatewayAttachmentId, name: tag(x.Tags) || x.TransitGatewayAttachmentId, raw: x, status: x.State, state: pick(x.State, ['available'], ['pending', 'modifying', 'deleting', 'initiating'], ['deleted'], ['failed', 'rejected']), info: [x.ResourceType, x.ResourceId].filter(Boolean).join(' · ') })),
+  },
+  {
+    service: 'ec2', kind: 'tgw route table', op: 'DescribeTransitGatewayRouteTables',
+    rows: (r) => (r.TransitGatewayRouteTables ?? []).map((x: any) => ({ ...base, id: x.TransitGatewayRouteTableId, name: tag(x.Tags) || x.TransitGatewayRouteTableId, raw: x, created: x.CreationTime ?? '', status: x.State, state: pick(x.State, ['available'], ['pending', 'deleting'], ['deleted'], []), info: x.TransitGatewayId ?? '' })),
+  },
+  {
+    service: 'network-firewall', kind: 'network firewall', op: 'ListFirewalls',
+    rows: (r) => (r.Firewalls ?? []).map((x: any) => ({ ...base, id: x.FirewallArn, name: x.FirewallName, raw: x, state: 'ok' as State })),
   },
   {
     service: 'ec2', kind: 'vpn connection', op: 'DescribeVpnConnections',

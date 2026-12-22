@@ -18,7 +18,7 @@ spec.loader.exec_module(bridge)
 import botocore.session  # noqa: E402
 
 SERVICES = ["acm", "autoscaling", "cloudformation", "cloudfront", "cloudtrail", "cloudwatch", "dynamodb", "ec2", "ecr",
-            "ecs", "elbv2", "events", "iam", "kms", "lambda", "logs", "organizations", "rds", "route53", "s3",
+            "ecs", "elbv2", "events", "iam", "kms", "lambda", "logs", "network-firewall", "organizations", "rds", "route53", "s3",
             "secretsmanager", "sns", "sqs", "ssm", "sts"]
 
 

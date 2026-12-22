@@ -10,6 +10,7 @@
 // no IAM OIDC provider for the cluster; and on the identity side, a console user without MFA, a 400-day-old access key, a role anyone can
 // assume and a "*:*" policy.
 
+import { demoNet } from './awsDemoNet';
 import { isBilled, type OpCount } from './awsCost';
 
 type J = any;
@@ -39,8 +40,10 @@ const SUBNETS = [
   { id: 'subnet-0prv0000000000a03', name: 'prod-private-a', az: AZ[0], cidr: '10.0.10.0/24', pub: false, free: 236 },
   { id: 'subnet-0prv0000000000b04', name: 'prod-private-b', az: AZ[1], cidr: '10.0.11.0/24', pub: false, free: 239 },
 ];
-const PUB = SUBNETS.filter((s) => s.pub), PRV = SUBNETS.filter((s) => !s.pub);
+// More VPCs, transit gateway, network firewall (awsDemoNet.ts)
 const IGW = 'igw-0c1d2e3f4a5b60003', NAT = 'nat-0e1f2a3b4c5d60004';
+const NET = demoNet(ACCOUNT, VPC, NAT);
+const PUB = SUBNETS.filter((s) => s.pub), PRV = SUBNETS.filter((s) => !s.pub);
 const SG = { alb: 'sg-0a11b22c33d44e501', web: 'sg-0a11b22c33d44e502', app: 'sg-0a11b22c33d44e503', db: 'sg-0a11b22c33d44e504', bastion: 'sg-0a11b22c33d44e505', def: 'sg-0a11b22c33d44e506' };
 
 const rule = (proto: string, from: number, to: number, cidrs: string[], groups: string[] = [], desc = '') => ({
@@ -573,7 +576,7 @@ const H_: Record<string, Handler> = {
   'ec2:DescribeInstanceStatus': (_p, region) => ({ InstanceStatuses: insts.filter((i) => i.region === region && i.state === 'running').map((i) => ({ InstanceId: i.id, AvailabilityZone: i.az, InstanceState: { Name: 'running' }, InstanceStatus: { Status: 'ok' }, SystemStatus: { Status: 'ok' } })) }),
   'ec2:DescribeVolumes': (p, region) => ({ Volumes: vols.filter((v) => v.region === region && (!p.VolumeIds || p.VolumeIds.includes(v.VolumeId))).map(({ region: _r, ...v }) => v) }),
   'ec2:DescribeVpcs': (p, region) => ({
-    Vpcs: (region === REGION ? [{ VpcId: VPC, CidrBlock: '10.0.0.0/16', State: 'available', IsDefault: false, InstanceTenancy: 'default', Tags: tagList({ Name: 'prod' }) }, { VpcId: VPC_DEF, CidrBlock: '172.31.0.0/16', State: 'available', IsDefault: true, Tags: [] }]
+    Vpcs: (region === REGION ? [{ VpcId: VPC, CidrBlock: '10.0.0.0/16', State: 'available', IsDefault: false, InstanceTenancy: 'default', Tags: tagList({ Name: 'prod', env: 'prod' }) }, ...NET.vpcs, { VpcId: VPC_DEF, CidrBlock: '172.31.0.0/16', State: 'available', IsDefault: true, Tags: [] }]
       : region === OTHER ? [{ VpcId: 'vpc-0de1f2a3b4c5d6e70', CidrBlock: '172.31.0.0/16', State: 'available', IsDefault: true, Tags: [] }] : [] as J[])
       .filter((v: J) => { const f = (p.Filters ?? []).find((x: J) => x.Name === 'is-default'); return !f || f.Values.includes(String(v.IsDefault)); }),
   }),
@@ -606,16 +609,18 @@ const H_: Record<string, Handler> = {
     { service: 'Amazon DynamoDB', operation: '', usageType: 'EUW3-TimedStorage-ByteHrs', region: REGION, actualUsageAmount: 3.1, forecastedUsageAmount: 3.2, limit: 25, unit: 'GB-Mo', description: '25 GB-Mo of storage for free under DynamoDB', freeTierType: 'Always Free' },
     { service: 'Amazon CloudFront', operation: '', usageType: 'Global-DataTransfer-Out-Bytes', region: 'global', actualUsageAmount: 412, forecastedUsageAmount: 700, limit: 1024, unit: 'GB', description: '1 TB of data transfer out per month for free under CloudFront', freeTierType: 'Always Free' },
   ] }),
-  'ec2:DescribeSubnets': (_p, region) => ({ Subnets: regional(region) ? SUBNETS.map((s) => ({ SubnetId: s.id, VpcId: VPC, CidrBlock: s.cidr, AvailabilityZone: s.az, State: 'available', MapPublicIpOnLaunch: s.pub, AvailableIpAddressCount: s.free, Tags: tagList({ Name: s.name }) })) : region === OTHER ? [{ SubnetId: 'subnet-0de1000000000f01', VpcId: 'vpc-0de1f2a3b4c5d6e70', CidrBlock: '172.31.16.0/20', AvailabilityZone: 'eu-west-1b', State: 'available', MapPublicIpOnLaunch: true, AvailableIpAddressCount: 4090, Tags: [] }] : [] }),
+  'ec2:DescribeSubnets': (_p, region) => ({ Subnets: regional(region) ? [...NET.subnets, ...SUBNETS.map((s) => ({ SubnetId: s.id, VpcId: VPC, CidrBlock: s.cidr, AvailabilityZone: s.az, State: 'available', MapPublicIpOnLaunch: s.pub, AvailableIpAddressCount: s.free, Tags: tagList({ Name: s.name }) }))] : region === OTHER ? [{ SubnetId: 'subnet-0de1000000000f01', VpcId: 'vpc-0de1f2a3b4c5d6e70', CidrBlock: '172.31.16.0/20', AvailabilityZone: 'eu-west-1b', State: 'available', MapPublicIpOnLaunch: true, AvailableIpAddressCount: 4090, Tags: [] }] : [] }),
   'ec2:DescribeRouteTables': (_p, region) => ({
     RouteTables: regional(region) ? [
       { RouteTableId: 'rtb-0a1b2c3d4e5f60301', VpcId: VPC, Routes: [{ DestinationCidrBlock: '10.0.0.0/16', GatewayId: 'local', State: 'active' }, { DestinationCidrBlock: '0.0.0.0/0', GatewayId: IGW, State: 'active' }], Associations: PUB.map((s) => ({ SubnetId: s.id, Main: false })), Tags: tagList({ Name: 'prod-public' }) },
-      { RouteTableId: 'rtb-0a1b2c3d4e5f60302', VpcId: VPC, Routes: [{ DestinationCidrBlock: '10.0.0.0/16', GatewayId: 'local', State: 'active' }, { DestinationCidrBlock: '0.0.0.0/0', NatGatewayId: NAT, State: 'active' }, { DestinationPrefixListId: 'pl-6da54004', GatewayId: 'vpce-0a1b2c3d4e5f60401', State: 'active' }], Associations: PRV.map((s) => ({ SubnetId: s.id, Main: false })), Tags: tagList({ Name: 'prod-private' }) },
+      { RouteTableId: 'rtb-0a1b2c3d4e5f60302', VpcId: VPC, Routes: [{ DestinationCidrBlock: '10.0.0.0/16', GatewayId: 'local', State: 'active' }, NET.prodRoute, { DestinationCidrBlock: '0.0.0.0/0', NatGatewayId: NAT, State: 'active' }, { DestinationPrefixListId: 'pl-6da54004', GatewayId: 'vpce-0a1b2c3d4e5f60401', State: 'active' }], Associations: PRV.map((s) => ({ SubnetId: s.id, Main: false })), Tags: tagList({ Name: 'prod-private' }) },
       { RouteTableId: 'rtb-0a1b2c3d4e5f60303', VpcId: VPC, Routes: [{ DestinationCidrBlock: '10.0.0.0/16', GatewayId: 'local', State: 'active' }], Associations: [{ Main: true }], Tags: [] },
+      ...NET.tables,
     ] : [],
   }),
-  'ec2:DescribeInternetGateways': (_p, region) => ({ InternetGateways: regional(region) ? [{ InternetGatewayId: IGW, Attachments: [{ VpcId: VPC, State: 'available' }], Tags: tagList({ Name: 'prod' }) }] : [] }),
-  'ec2:DescribeNatGateways': (_p, region) => ({ NatGateways: regional(region) ? [{ NatGatewayId: NAT, VpcId: VPC, SubnetId: PUB[0].id, State: 'available', ConnectivityType: 'public', CreateTime: ago(400 * D), NatGatewayAddresses: [{ PublicIp: '13.36.144.7', PrivateIp: '10.0.0.100', NetworkInterfaceId: 'eni-0e1f0000000000nat', AllocationId: 'eipalloc-0a1b2c3d4e5f60501' }], Tags: tagList({ Name: 'prod-nat' }) }] : [] }),
+  ...NET.handlers((r) => regional(r)),
+  'ec2:DescribeInternetGateways': (_p, region) => ({ InternetGateways: regional(region) ? [...NET.igws, { InternetGatewayId: IGW, Attachments: [{ VpcId: VPC, State: 'available' }], Tags: tagList({ Name: 'prod' }) }] : [] }),
+  'ec2:DescribeNatGateways': (_p, region) => ({ NatGateways: regional(region) ? [...NET.nats, { NatGatewayId: NAT, VpcId: VPC, SubnetId: PUB[0].id, State: 'available', ConnectivityType: 'public', CreateTime: ago(400 * D), NatGatewayAddresses: [{ PublicIp: '13.36.144.7', PrivateIp: '10.0.0.100', NetworkInterfaceId: 'eni-0e1f0000000000nat', AllocationId: 'eipalloc-0a1b2c3d4e5f60501' }], Tags: tagList({ Name: 'prod-nat' }) }] : [] }),
   'ec2:DescribeSecurityGroups': (p, region) => ({ SecurityGroups: regional(region) ? sgs.filter((g) => !p.GroupIds || p.GroupIds.includes(g.GroupId)).map((g) => ({ ...g, OwnerId: ACCOUNT, Tags: [] })) : region === OTHER ? [{ GroupId: 'sg-0d1e2f3a4b5c6d707', GroupName: 'launch-wizard-3', Description: 'launch-wizard-3', VpcId: 'vpc-0de1f2a3b4c5d6e70', IpPermissions: [rule('tcp', 22, 22, ['0.0.0.0/0'])], IpPermissionsEgress: ALL_OUT }] : [] }),
   'ec2:DescribeNetworkInterfaces': (_p, region) => ({ NetworkInterfaces: regional(region) ? enis() : [] }),
   'ec2:DescribeAddresses': (_p, region) => ({ Addresses: regional(region) ? [{ AllocationId: 'eipalloc-0a1b2c3d4e5f60501', PublicIp: '13.36.144.7', Domain: 'vpc', AssociationId: 'eipassoc-0a1b2c3d4e5f6', NetworkInterfaceId: 'eni-0e1f0000000000nat', PrivateIpAddress: '10.0.0.100', Tags: tagList({ Name: 'prod-nat' }) }] : [] }),
@@ -1164,7 +1169,7 @@ const fail = (e: unknown) => {
   return json(500, { status: 'Failure', code: 500, awsCode: 'DemoError', message: String((e as Error)?.message ?? e) });
 };
 const info = () => ({
-  version: '2', account: ACCOUNT, arn: ME, profile: 'demo', region: REGION, endpoint: '', showEnv: false, maxItems: 1000, regions: REGIONS, write: true, ssm: true, delete: true,
+  version: '3', account: ACCOUNT, arn: ME, profile: 'demo', region: REGION, endpoint: '', showEnv: false, maxItems: 1000, regions: REGIONS, write: true, ssm: true, delete: true,
   calls, billed, billedOps, default: 'demo', assumeRole: '',
   accounts: [{ key: 'demo', profile: 'demo', account: ACCOUNT, arn: ME, region: REGION, ok: true, error: '', readonly: false, via: '' }],
 });

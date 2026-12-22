@@ -27,7 +27,7 @@ const S = {
     app: 'Sans navigateur ni Python : l’app de bureau AWS Explorer (macOS, Windows, Linux) embarque cette page et le pont, et s’ouvre déjà connectée.',
     appLink: 'Télécharger l’app →',
     browser: 'Chrome demande l’autorisation d’accéder aux appareils du réseau local : acceptez-la. Safari bloque ces connexions.',
-    flags: 'pour modifier vos ressources / ouvrir un shell :', disconnect: 'Déconnecter', sphere: 'sphère', inventory: 'inventaire', api: 'API', logs: 'logs', trail: 'CloudTrail', ssm: 'SSM', org: 'organisation', iam: 'identité', chain: 'chemins', reach: 'joignabilité', billing: 'facturation', account: 'compte', multi: 'plusieurs comptes :', allRegions: 'toutes les régions', every: 'actualisation', off: 'manuelle', refresh: 'actualiser',
+    flags: 'pour modifier vos ressources / ouvrir un shell :', disconnect: 'Déconnecter', net: 'réseau', sphere: 'sphère', inventory: 'inventaire', api: 'API', logs: 'logs', trail: 'CloudTrail', ssm: 'SSM', org: 'organisation', iam: 'identité', chain: 'chemins', reach: 'joignabilité', billing: 'facturation', account: 'compte', multi: 'plusieurs comptes :', allRegions: 'toutes les régions', every: 'actualisation', off: 'manuelle', refresh: 'actualiser',
   },
   en: {
     connectTitle: 'Connect to your AWS account',
@@ -44,7 +44,7 @@ const S = {
     app: 'No browser, no Python: the AWS Explorer desktop app (macOS, Windows, Linux) carries this page and the bridge, and opens already connected.',
     appLink: 'Download the app →',
     browser: 'Chrome asks for permission to access devices on your local network: allow it. Safari blocks these connections.',
-    flags: 'to change your resources / open a shell:', disconnect: 'Disconnect', sphere: 'sphere', inventory: 'inventory', api: 'API', logs: 'logs', trail: 'CloudTrail', ssm: 'SSM', org: 'organization', iam: 'identity', chain: 'paths', reach: 'reachability', billing: 'billing', account: 'account', multi: 'several accounts:', allRegions: 'all regions', every: 'refresh', off: 'manual', refresh: 'refresh',
+    flags: 'to change your resources / open a shell:', disconnect: 'Disconnect', net: 'network', sphere: 'sphere', inventory: 'inventory', api: 'API', logs: 'logs', trail: 'CloudTrail', ssm: 'SSM', org: 'organization', iam: 'identity', chain: 'paths', reach: 'reachability', billing: 'billing', account: 'account', multi: 'several accounts:', allRegions: 'all regions', every: 'refresh', off: 'manual', refresh: 'refresh',
   },
   es: {
     connectTitle: 'Conexión a su cuenta AWS',
@@ -61,7 +61,7 @@ const S = {
     app: 'Sin navegador ni Python: la app de escritorio AWS Explorer (macOS, Windows, Linux) incluye esta página y el puente, y se abre ya conectada.',
     appLink: 'Descargar la app →',
     browser: 'Chrome pide permiso para acceder a los dispositivos de la red local: acéptelo. Safari bloquea estas conexiones.',
-    flags: 'para modificar sus recursos / abrir un shell:', disconnect: 'Desconectar', sphere: 'esfera', inventory: 'inventario', api: 'API', logs: 'logs', trail: 'CloudTrail', ssm: 'SSM', org: 'organización', iam: 'identidad', chain: 'caminos', reach: 'accesibilidad', billing: 'facturación', account: 'cuenta', multi: 'varias cuentas:', allRegions: 'todas las regiones', every: 'actualización', off: 'manual', refresh: 'actualizar',
+    flags: 'para modificar sus recursos / abrir un shell:', disconnect: 'Desconectar', net: 'red', sphere: 'esfera', inventory: 'inventario', api: 'API', logs: 'logs', trail: 'CloudTrail', ssm: 'SSM', org: 'organización', iam: 'identidad', chain: 'caminos', reach: 'accesibilidad', billing: 'facturación', account: 'cuenta', multi: 'varias cuentas:', allRegions: 'todas las regiones', every: 'actualización', off: 'manual', refresh: 'actualizar',
   },
 }[lang];
 
@@ -127,6 +127,7 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
         <button data-view="iam" class={btn} type="button" title="8">🪪 {S.iam}</button>
         <button data-view="chain" class={btn} type="button" title="9">⛓ {S.chain}</button>
         <button data-view="reach" class={btn} type="button" title="0">⇄ {S.reach}</button>
+        <button data-view="net" class={btn} type="button" title="n">⬡ {S.net}</button>
         <button data-view="billing" class={btn} type="button" title="b">€ {S.billing}</button>
       </nav>
       <label id="aws-filter-wrap" class="flex items-center gap-1 text-terminal-yellow">/
@@ -168,6 +169,7 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
     <div id="aws-org" hidden></div>
     <div id="aws-chain" hidden></div>
     <div id="aws-reach" hidden></div>
+    <div id="aws-net" hidden></div>
     <div id="aws-billing" hidden></div>
     <div id="aws-iam" hidden></div>
 
@@ -208,7 +210,7 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
     </div>
 
     <p class="text-terminal-dim text-xs mt-2">
-      <b class="text-terminal-yellow">1</b> inventory · <b class="text-terminal-yellow">2</b> API · <b class="text-terminal-yellow">v</b> sphere · <b class="text-terminal-yellow">3</b> 3D · <b class="text-terminal-yellow">4</b> logs · <b class="text-terminal-yellow">5</b> CloudTrail · <b class="text-terminal-yellow">6</b> SSM · <b class="text-terminal-yellow">7</b> org · <b class="text-terminal-yellow">8</b> identity · <b class="text-terminal-yellow">/</b> filter · <b class="text-terminal-yellow">r</b> refresh · <b class="text-terminal-yellow">⌫</b> back · <b class="text-terminal-yellow">esc</b> close · <b class="text-terminal-yellow">right click</b> / <b class="text-terminal-yellow">a</b> actions · <b class="text-terminal-yellow">⌘/ctrl-click</b> multi-select
+      <b class="text-terminal-yellow">1</b> inventory · <b class="text-terminal-yellow">2</b> API · <b class="text-terminal-yellow">v</b> sphere · <b class="text-terminal-yellow">3</b> 3D · <b class="text-terminal-yellow">4</b> logs · <b class="text-terminal-yellow">5</b> CloudTrail · <b class="text-terminal-yellow">6</b> SSM · <b class="text-terminal-yellow">7</b> org · <b class="text-terminal-yellow">8</b> identity · <b class="text-terminal-yellow">n</b> network · <b class="text-terminal-yellow">/</b> filter · <b class="text-terminal-yellow">r</b> refresh · <b class="text-terminal-yellow">⌫</b> back · <b class="text-terminal-yellow">esc</b> close · <b class="text-terminal-yellow">right click</b> / <b class="text-terminal-yellow">a</b> actions · <b class="text-terminal-yellow">⌘/ctrl-click</b> multi-select
     </p>
   </section>
 </div>
@@ -253,6 +255,7 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
   import { ChainView } from '../lib/awsChain';
   import { IcProvider } from '../lib/awsSso';
   import { ReachView, endpointsOf } from '../lib/awsReach';
+  import { NetView } from '../lib/awsNet';
   import { RegionsPanel } from '../lib/awsRegions';
   import { BillingView } from '../lib/awsBilling';
   import { IamView } from '../lib/awsIam';
@@ -262,8 +265,8 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
   import { TagPicker } from '../lib/tagPicker';
 
   type Lang = 'fr' | 'en' | 'es';
-  type Main = 'inventory' | 'api' | 'sphere' | '3d' | 'logs' | 'trail' | 'ssm' | 'org' | 'iam' | 'chain' | 'reach' | 'billing';
-  const VIEWS: Main[] = ['inventory', 'api', 'sphere', '3d', 'logs', 'trail', 'ssm', 'org', 'iam', 'chain', 'reach', 'billing'];
+  type Main = 'inventory' | 'api' | 'sphere' | '3d' | 'logs' | 'trail' | 'ssm' | 'org' | 'iam' | 'chain' | 'reach' | 'net' | 'billing';
+  const VIEWS: Main[] = ['inventory', 'api', 'sphere', '3d', 'logs', 'trail', 'ssm', 'org', 'iam', 'chain', 'reach', 'net', 'billing'];
   const L = {
     fr: {
       unreachable: 'Pont injoignable sur {a} : est-il lancé ? (et l’accès au réseau local est-il autorisé dans le navigateur ?)',
@@ -376,6 +379,12 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
   const orgView = new OrgView($('aws-org'), ctx, () => currentAccount());
   const iamView = new IamView($('aws-iam'), ctx, () => currentAccount(), (r, x, y) => resMenu(r, x, y));
   const reachView = new ReachView($('aws-reach'), ctx);
+  // the network of the accounts and regions picked: one account, or all of them (a transit gateway joins several)
+  const netView = new NetView($('aws-net'), ctx, () => {
+    if (!info) return [];
+    const list = multi() ? okAccts() : [{ key: currentAccount(), account: info.account }];
+    return list.flatMap((a) => regions().map((region) => ({ key: a.key, account: a.account, region })));
+  });
   const chainView = new ChainView($('aws-chain'), ctx, {
     menu: (r, x, y) => resMenu(r, x, y),
     logs: (groups, region) => { setMain('logs', false); logsView.open({ groups, region }); },
@@ -540,6 +549,7 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
     if (period) { nextAt = Date.now() + period * 1e3; showNext(); }
     ctl?.abort();
     const c = (ctl = new AbortController());
+    netView.changed();
     const prog = $('aws-progress');
     const before = (await bridgeInfo(bridge).catch(() => null))?.billedOps;
     if (ctl !== c) return;
@@ -614,6 +624,7 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
     $('aws-iam').hidden = v !== 'iam';
     $('aws-chain').hidden = v !== 'chain';
     $('aws-reach').hidden = v !== 'reach';
+    $('aws-net').hidden = v !== 'net';
     $('aws-billing').hidden = v !== 'billing';
     if (v !== 'logs') logsView.hide();
     if (v !== 'trail') trailView.hide();
@@ -632,6 +643,7 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
     if (v === 'iam') iamView.open();
     if (v === 'chain' && load) chainView.open();
     if (v === 'reach' && load) reachView.open();
+    if (v === 'net') netView.open();
     if (v === 'billing') billingView.open();
     const h = new URLSearchParams(location.hash.slice(1));
     h.set('view', v);
@@ -1234,6 +1246,7 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
     else if (e.key === '8') setMain('iam');
     else if (e.key === '9') setMain('chain');
     else if (e.key === '0') setMain('reach');
+    else if (e.key === 'n') setMain('net');
     else if (e.key === 'b') setMain('billing');
     else if (e.key === 'Backspace' && !$('aws-detail').hidden && hist.length) back();
     else if (e.key === 'r') refresh();
@@ -1271,6 +1284,7 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
     resetCatalog();
     closeMenu();
     view3d.hide();
+    netView.reset();
     const h = new URLSearchParams(location.hash.slice(1));
     if (h.has('demo')) { h.delete('demo'); history.replaceState(null, '', location.pathname + (h.toString() ? `#${h}` : '')); }
     showConnect(error);

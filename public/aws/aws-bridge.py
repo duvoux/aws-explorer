@@ -77,7 +77,8 @@ try:
 except ImportError:
     sys.exit("boto3 is missing: pip3 install boto3")
 
-VERSION = "2"
+VERSION = "3"
+CACHE_MAX_TTL, CACHE_MAX = 3600, 2000  # answers of reads kept for the page that asks for it (seconds, entries)
 PAGE = "https://duvoux.net/aws"
 MAX_BODY = 65536
 
@@ -328,6 +329,7 @@ class Aws:
         self.catalog = None
         self.calls, self.billed = 0, 0
         self.count_lock = threading.Lock()
+        self.cache, self.flights, self.cache_lock, self.epoch = {}, {}, threading.Lock(), 0
         self.billed_ops = {}  # "service:op" -> [calls, units] (units: metrics asked for by GetMetricData), for the page's cost estimate
         self.config = Config(retries={"max_attempts": 4, "mode": "adaptive"}, connect_timeout=8, read_timeout=40,
                              user_agent_extra="duvoux-aws-bridge/" + VERSION)
@@ -470,6 +472,45 @@ class Aws:
         """API operation name -> boto3 method name (DescribeDBInstances -> describe_db_instances)"""
         c = self.client(service, self.region)
         return next((k for k, v in c.meta.method_to_api_mapping.items() if v == op), None) or op
+
+    def read(self, service, op, region, params, max_items, account="", ttl=0, fresh=False):
+        """call(), or the same call's answer if it is less than ttl seconds old ("cached": its age). Several tabs
+        asking at once make one request to AWS. fresh: ask AWS again, and keep the answer for the others. Any change
+        made through the bridge empties the cache; errors are not kept."""
+        if ttl <= 0:
+            return self.call(service, op, region, params, max_items, account=account)
+        a = self.acct(account)
+        k = (a.key, a.gen, service, op, region, json.dumps(params, sort_keys=True, default=str), max_items)
+        asked = time.monotonic()
+        with self.cache_lock:
+            flight = self.flights.setdefault(k, [threading.Lock(), 0])
+            flight[1] += 1
+        try:
+            with flight[0]:
+                with self.cache_lock:
+                    hit, epoch = self.cache.get(k), self.epoch
+                t = time.monotonic()
+                # fresh: an answer that arrived while waiting for the same call is fresh enough
+                if hit and (hit[0] >= asked if fresh else t - hit[0] < ttl):
+                    return {**hit[1], "cached": int(t - hit[0])}
+                out = self.call(service, op, region, params, max_items, account=account)
+                with self.cache_lock:
+                    if epoch == self.epoch:
+                        if len(self.cache) >= CACHE_MAX:
+                            for old in sorted(self.cache, key=lambda x: self.cache[x][0])[:CACHE_MAX // 4]:
+                                del self.cache[old]
+                        self.cache[k] = (time.monotonic(), out)
+                return out
+        finally:
+            with self.cache_lock:
+                flight[1] -= 1
+                if not flight[1]:
+                    self.flights.pop(k, None)
+
+    def forget(self):
+        with self.cache_lock:
+            self.cache.clear()
+            self.epoch += 1
 
     def call(self, service, op, region, params, max_items, write=False, account="", confirm=""):
         if service not in self.session.get_available_services():
@@ -1257,9 +1298,19 @@ def make_handler(cfg, aws):
                 max_items = max(1, min(int(body.get("maxItems") or aws.args.max_items), 20000))
             except (TypeError, ValueError):
                 max_items = aws.args.max_items
+            account = str(body.get("account") or "")
             try:
-                return self.reply(200, aws.call(service, op, region, params, max_items, write=path == "/write",
-                                                account=str(body.get("account") or ""), confirm=str(body.get("confirm") or "")))
+                ttl = max(0, min(int(body.get("cache") or 0), CACHE_MAX_TTL))
+            except (TypeError, ValueError):
+                ttl = 0
+            try:
+                if path == "/call":
+                    return self.reply(200, aws.read(service, op, region, params, max_items, account, ttl, body.get("fresh") is True))
+                try:
+                    return self.reply(200, aws.call(service, op, region, params, max_items, write=True, account=account,
+                                                    confirm=str(body.get("confirm") or "")))
+                finally:
+                    aws.forget()
             except (PermissionError, ValueError, ClientError, BotoCoreError, TypeError) as e:
                 return self.aws_error(e)
             except Exception as e:  # noqa: BLE001 - an unreadable answer (endpoint error page…) must still get a reply
