@@ -77,7 +77,7 @@ try:
 except ImportError:
     sys.exit("boto3 is missing: pip3 install boto3")
 
-VERSION = "3"
+VERSION = "4"
 CACHE_MAX_TTL, CACHE_MAX = 3600, 2000  # answers of reads kept for the page that asks for it (seconds, entries)
 PAGE = "https://duvoux.net/aws"
 MAX_BODY = 65536
@@ -254,6 +254,130 @@ def plain(v):
     return str(v)
 
 
+# --tfstate: a Terraform state holds every attribute of every resource in clear, passwords included. The page gets the
+# address, type, id, ARN and name of each resource, and the routing attributes of the network ones; nothing else leaves.
+TF_MAX, TF_MAX_FILES = 200 * 1024 * 1024, 100
+TF_URL = re.compile(r"^(?:(?P<profile>[^@/]+)@)?s3://(?P<bucket>[a-z0-9][a-z0-9.-]{1,61}[a-z0-9])/(?P<key>.*)$")
+TF_IDS = ("id", "arn", "name", "bucket", "identifier",
+          "vpc_id", "subnet_id", "availability_zone", "region")
+TF_LISTS = ("subnet_ids", "subnets", "vpc_zone_identifier")  # where a resource stands, for the map
+TF_NET = re.compile(r"^aws_(default_)?(vpc|subnet|route|route_table|main_route_table_association|route_table_association|"
+                    r"internet_gateway|internet_gateway_attachment|nat_gateway|vpc_ipv4_cidr_block_association|"
+                    r"vpc_peering_connection|vpc_peering_connection_accepter|networkfirewall_firewall|ec2_transit_gateway\w*)$")
+TF_ROUTE = {"cidr_block", "ipv6_cidr_block", "destination_prefix_list_id", "gateway_id", "nat_gateway_id", "transit_gateway_id",
+            "vpc_endpoint_id", "vpc_peering_connection_id", "egress_only_gateway_id", "network_interface_id",
+            "core_network_arn", "local_gateway_id", "carrier_gateway_id"}
+TF_NET_KEEP = TF_ROUTE | {
+    "cidr_blocks", "vpc_id", "peer_vpc_id", "auto_accept", "accept_status", "availability_zone", "route_table_id",
+    "default_route_table_id", "subnet_id", "subnet_ids", "transit_gateway_attachment_id", "transit_gateway_route_table_id",
+    "transit_gateway_default_route_table_association", "transit_gateway_default_route_table_propagation",
+    "default_route_table_association", "default_route_table_propagation", "association_default_route_table_id",
+    "propagation_default_route_table_id", "appliance_mode_support", "destination_cidr_block",
+    "destination_ipv6_cidr_block", "blackhole", "connectivity_type", "public_ip", "main_route_table_id", "owner_id", "state",
+    "region"}
+TF_NESTED = {"route": TF_ROUTE, "subnet_mapping": {"subnet_id"}, "tags": {"Name", "env", "environment", "Environment"},
+             "firewall_status": {"sync_states"}}
+
+
+def tf_strip(state):
+    """A state (format 4) reduced to what the page needs; an unknown format is refused rather than passed on."""
+    if not isinstance(state, dict) or state.get("version") != 4 or not isinstance(state.get("resources"), list):
+        raise ValueError("not a Terraform state in format 4 (Terraform 0.12 or later)")
+
+    def attributes(t, a):
+        if not t.startswith("aws_") or not isinstance(a, dict):
+            return {}  # the id of a random_string is its value: ids are kept for AWS only
+        out = {k: a[k] for k in TF_IDS if isinstance(a.get(k), str)}
+        for k in TF_LISTS:
+            if isinstance(a.get(k), list):
+                out[k] = [x for x in a[k] if isinstance(x, str) and x.startswith("subnet-")]
+        for k in ("vpc_config", "network_configuration"):
+            c = a[k][0] if isinstance(a.get(k), list) and a[k] else None
+            if isinstance(c, dict):
+                out[k] = [{y: [x for x in c[y] if isinstance(x, str) and x.startswith("subnet-")]
+                           for y in ("subnet_ids", "subnets") if isinstance(c.get(y), list)}]
+        if isinstance(a.get("tags"), dict) and isinstance(a["tags"].get("Name"), str):
+            out["tags"] = {"Name": a["tags"]["Name"]}
+        if TF_NET.match(t):
+            out.update({k: a[k] for k in TF_NET_KEEP if k in a})
+            for k, only in TF_NESTED.items():
+                cut = lambda x, only=only: {y: z for y, z in x.items() if y in only} if isinstance(x, dict) else None
+                if isinstance(a.get(k), dict):
+                    out[k] = cut(a[k])
+                elif isinstance(a.get(k), list):
+                    out[k] = [cut(x) for x in a[k]]
+        return out
+
+    res = []
+    for r in state["resources"]:
+        if r.get("mode") != "managed":
+            continue
+        t = str(r.get("type", ""))
+        ins = [{**({"index_key": i["index_key"]} if "index_key" in i else {}), "attributes": attributes(t, i.get("attributes")),
+                "dependencies": [str(d) for d in i.get("dependencies") or []]}
+               for i in r.get("instances") or [] if not i.get("deposed")]
+        res.append({"mode": "managed", "type": t, "name": str(r.get("name", "")), "instances": ins,
+                    **({"module": str(r["module"])} if r.get("module") else {})})
+    return {"version": 4, "terraform_version": str(state.get("terraform_version", "")), "serial": state.get("serial") or 0,
+            "resources": res}
+
+
+class States:
+    """The states named at launch with --tfstate: the page picks one by its number, it can never name an object."""
+
+    def __init__(self, aws, urls):
+        self.aws, self.src, self.found = aws, [], []
+        for u in urls:
+            m = TF_URL.match(u)
+            if not m:
+                sys.exit(f"--tfstate {u}: expected s3://bucket/key.tfstate or s3://bucket/folder/ (PROFILE@s3://… for another profile)")
+            if m["profile"] and m["profile"] not in aws.accounts:
+                sys.exit(f"--tfstate {u}: profile {m['profile']!r} is not open, add --profile {m['profile']}")
+            self.src.append((m["profile"] or "", m["bucket"], m["key"]))
+
+    def client(self, profile):
+        a = self.aws.acct(profile)
+        return self.aws.client("s3", a.region, a.key)
+
+    def list(self):
+        found, out = [], []
+        for prof, bucket, key in self.src:
+            try:
+                if key and not key.endswith("/"):
+                    h = self.client(prof).head_object(Bucket=bucket, Key=key)
+                    objs = [{"Key": key, "Size": h["ContentLength"], "LastModified": h["LastModified"]}]
+                else:
+                    pages = self.client(prof).get_paginator("list_objects_v2").paginate(
+                        Bucket=bucket, Prefix=key, PaginationConfig={"MaxItems": 5000})
+                    objs = [o for p in pages for o in p.get("Contents", []) if o["Key"].endswith(".tfstate")]
+                for o in objs:
+                    if len(found) >= TF_MAX_FILES:
+                        break
+                    found.append((prof, bucket, o["Key"]))
+                    out.append({"i": len(found) - 1, "name": f"{bucket}/{o['Key']}", "size": o["Size"],
+                                "modified": o["LastModified"].isoformat()})
+            except (ClientError, BotoCoreError) as e:
+                out.append({"i": -1, "name": f"{bucket}/{key}", "error": str(e)[:300]})
+        self.found = found
+        return out
+
+    def read(self, i, name):
+        if not self.found:
+            self.list()
+        if not 0 <= i < len(self.found) or "/".join(self.found[i][1:]) != name:  # the list changed since the page read it
+            raise ValueError("unknown state: read the list again")
+        prof, bucket, key = self.found[i]
+        o = self.client(prof).get_object(Bucket=bucket, Key=key)
+        if o["ContentLength"] > TF_MAX:
+            raise ValueError("state larger than 200 MB")
+        try:
+            state = json.loads(o["Body"].read())
+        except ValueError:  # its message could quote the file
+            raise ValueError("not a Terraform state in JSON (encrypted by OpenTofu?)") from None
+        print(f"{now()} TFSTATE s3://{bucket}/{key} read; ids, names and routing sent to the page, the rest dropped here")
+        return tf_strip(state)
+
+
 def parse_args():
     p = argparse.ArgumentParser(description="Bridge between duvoux.net/aws and your AWS account (read-only by default).")
     p.add_argument("--port", type=int, default=8792, help="local port (default 8792)")
@@ -277,6 +401,10 @@ def parse_args():
     p.add_argument("--background", metavar="PATH",
                    help="picture behind the sphere and 3D views (.jpg/.png, 32 MB max), served read-only to the page on "
                         "GET /background; default: ~/.config/aws-explorer/background.jpg|jpeg|png if it exists")
+    p.add_argument("--tfstate", metavar="S3_URL", action="append", default=[],
+                   help="let duvoux.net/terraform read this Terraform state, or every *.tfstate of a folder: "
+                        "s3://bucket/key.tfstate, s3://bucket/folder/, PROFILE@s3://… for another profile; repeatable. "
+                        "Only addresses, ids, names and routing are sent to the page, never the other attributes")
     p.add_argument("--origin", action="append", default=[],
                    help="extra allowed page origin, e.g. http://localhost:4321 for `make dev`")
     p.add_argument("--no-default-origin", action="store_true",
@@ -1141,6 +1269,17 @@ def make_handler(cfg, aws):
                     return self.reply(200, aws.describe_op(s, o))
                 except Exception as e:  # noqa: BLE001
                     return self.fail(404, str(e))
+            if u.path == "/tfstate":
+                try:
+                    if "i" not in q:
+                        return self.reply(200, {"states": cfg["states"].list()})
+                    return self.reply(200, cfg["states"].read(int(q["i"]), q.get("name", "")))
+                except (ValueError, TypeError) as e:
+                    return self.fail(400, str(e)[:300])
+                except (ClientError, BotoCoreError) as e:
+                    return self.aws_error(e)
+                except Exception as e:  # noqa: BLE001 - never the message: it could quote the state
+                    return self.fail(502, f"unreadable state ({type(e).__name__})")
             if u.path == "/ssm/out":
                 return self.ssm_out(q.get("id", ""))
             self.fail(404, "unknown path: /bridge, /services, /op, /ssm/out or POST /call, /write, /tail, /ssm/*")
@@ -1355,8 +1494,8 @@ def main():
     if not origins:
         sys.exit("--no-default-origin: give the page that may use the bridge with --origin (e.g. http://localhost:4321)")
     info = {"version": VERSION, "endpoint": args.endpoint_url or "", "showEnv": args.show_env, "maxItems": args.max_items,
-            "write": args.write, "ssm": args.ssm, "delete": args.delete, "all": args.all}
-    cfg = {"token": token, "origins": origins, "info": info, "regions": regions, "environment": env_path(args.environment, "aws-explorer"),
+            "write": args.write, "ssm": args.ssm, "delete": args.delete, "all": args.all, "tfstate": len(args.tfstate)}
+    cfg = {"token": token, "states": States(aws, args.tfstate), "origins": origins, "info": info, "regions": regions, "environment": env_path(args.environment, "aws-explorer"),
         "background": env_path(args.background, "aws-explorer", "background", BG_TYPES),
            "hosts": {f"127.0.0.1:{args.port}", f"localhost:{args.port}"}}
     try:
@@ -1377,11 +1516,15 @@ def main():
     if args.write or args.ssm or args.delete:
         print("Every change, command and shell started from the page is printed below.")
     print(f"3D reflections: {cfg['environment']}" if cfg["environment"] else "3D reflections: the page's own image (--environment PATH to serve another)")
+    for u in args.tfstate:
+        print(f"Terraform state offered to the page (ids, names and routing only): {u}")
     if cfg["background"]:
         print(f"View background: {cfg['background']}")
     links = ([PAGE] if default_origins else []) + [f"{o}/aws" for o in sorted(origins - default_origins)]
     for i, page in enumerate(links):
         print(f"{'Open:' if i == 0 else '  or:'} {page}#bridge=127.0.0.1:{args.port}&token={token}")
+    if args.tfstate and default_origins:
+        print(f"Terraform states: {PAGE.replace('/aws', '/terraform')}#bridge=127.0.0.1:{args.port}&token={token}")
     print("Ctrl+C to stop.")
     try:
         server.serve_forever()

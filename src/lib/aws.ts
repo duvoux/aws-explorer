@@ -17,6 +17,8 @@ export interface BridgeInfo {
   write?: boolean; ssm?: boolean; delete?: boolean;
   /** --all: --write, --delete and --ssm at once */
   all?: boolean;
+  /** --tfstate: how many states or folders of states the bridge may read for /terraform */
+  tfstate?: number;
   /** calls made by the bridge since it started, and how many of them AWS bills */
   calls?: number; billed?: number;
   /** the billed ones per service:op: [requests, units] (lib/awsCost.ts) */
@@ -65,6 +67,9 @@ async function getJson<T>(b: Bridge, path: string): Promise<T> {
   return r.json();
 }
 
+/** Terraform states the bridge was started with (--tfstate), and one of them, already stripped by the bridge */
+export const tfstates = async (b: Bridge) => (await getJson<{ states: { i: number; name: string; size?: number; modified?: string; error?: string }[] }>(b, '/tfstate')).states;
+export const tfstate = async (b: Bridge, i: number, name: string) => JSON.stringify(await getJson<unknown>(b, `/tfstate?i=${i}&name=${encodeURIComponent(name)}`));
 /** Bridge from the link the bridge prints (#bridge=…&token=…), then sessionStorage; token dropped from the URL */
 export function loadBridge(): Bridge | null {
   const h = new URLSearchParams(location.hash.slice(1));

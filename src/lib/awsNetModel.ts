@@ -48,7 +48,7 @@ export interface RawNet { scope: Scope; raw: Record<string, any>; routes: { rtb:
 /** From the API answers to one network (accounts merged: a transit gateway or a subnet shared with RAM is seen from both sides) */
 export function buildNet(parts: RawNet[]): Net {
   const n: Net = { at: Date.now(), calls: 0, cached: 0, oldest: 0, errors: [], vpcs: new Map(), subnets: new Map(), rtbs: new Map(), nats: new Map(), tgws: new Map(), tgwRtbs: new Map(), atts: new Map(), fws: new Map(), pcx: new Map() };
-  const mainOf = new Map<string, string>(), rtbOf = new Map<string, string>(), attSubnets = new Set<string>(), fwSubnets = new Set<string>();
+  const mainOf = new Map<string, string>(), rtbOf = new Map<string, string>();
   for (const { scope, raw } of parts) {
     for (const v of raw.DescribeVpcs?.Vpcs ?? []) {
       if (n.vpcs.has(v.VpcId) && v.OwnerId && v.OwnerId !== scope.account) continue; // the owner sees the tags
@@ -85,7 +85,6 @@ export function buildNet(parts: RawNet[]): Net {
       if (!o) continue;
       o.subnets = a.SubnetIds ?? o.subnets;
       o.appliance = a.Options?.ApplianceModeSupport ? a.Options.ApplianceModeSupport === 'enable' : o.appliance;
-      for (const x of o.subnets) attSubnets.add(x);
     }
     for (const p of raw.DescribeVpcPeeringConnections?.VpcPeeringConnections ?? []) if (p.Status?.Code !== 'deleted') n.pcx.set(p.VpcPeeringConnectionId, { id: p.VpcPeeringConnectionId, a: p.RequesterVpcInfo?.VpcId ?? '', b: p.AccepterVpcInfo?.VpcId ?? '', active: p.Status?.Code === 'active' });
     for (const { rtb, tgw, answer } of routes) {
@@ -97,11 +96,18 @@ export function buildNet(parts: RawNet[]): Net {
     for (const { fw, policy } of firewalls) {
       const f = fw.Firewall ?? {}, sync = fw.FirewallStatus?.SyncStates ?? {};
       const endpoints = Object.entries<any>(sync).map(([az, x]) => ({ id: x.Attachment?.EndpointId ?? '', subnet: x.Attachment?.SubnetId ?? '', az, state: x.Attachment?.Status ?? '' })).filter((e) => e.id);
-      for (const e of endpoints) fwSubnets.add(e.subnet);
       const p = policy?.FirewallPolicy ?? {};
       n.fws.set(f.FirewallArn, { arn: f.FirewallArn, name: f.FirewallName, vpc: f.VpcId, endpoints, policy: String(f.FirewallPolicyArn ?? '').split('/').pop() ?? '', order: p.StatefulEngineOptions?.RuleOrder ?? '', defaults: p.StatefulDefaultActions ?? [] });
     }
   }
+  return finish(n);
+}
+
+/** What follows from the rest: the role of each subnet, the VPCs known by their attachment only, the hubs. Also run
+ *  on a network changed by a simulated Terraform plan (awsTfNet.ts) */
+export function finish(n: Net): Net {
+  const attSubnets = new Set([...n.atts.values()].flatMap((a) => a.subnets)), fwSubnets = new Set([...n.fws.values()].flatMap((f) => f.endpoints.map((e) => e.subnet)));
+  for (const v of n.vpcs.values()) v.hub = false;
   for (const s of n.subnets.values()) {
     const def = n.rtbs.get(s.rtb)?.routes.find((r) => r.dst === '0.0.0.0/0');
     s.tier = fwSubnets.has(s.id) ? 'firewall' : attSubnets.has(s.id) ? 'tgw' : def?.kind === 'igw' ? 'public' : def || n.rtbs.get(s.rtb)?.routes.some((r) => r.kind === 'tgw' || r.kind === 'pcx') ? 'private' : 'isolated';

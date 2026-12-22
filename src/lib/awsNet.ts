@@ -87,6 +87,9 @@ const L = {
 
 const HOP: Record<string, string> = { src: '●', table: '▤', tgw: '⇄', fw: '🛡', nat: '⇅', igw: '🌐', pcx: '↔', dst: '◎', stop: '✕' };
 
+/** What a verdict and a stop mean, for the views that show a path in one line (/terraform) */
+export const pathText = (lang: Ctx['lang']) => ({ verdict: L[lang].verdict, note: L[lang].note });
+
 export class NetView {
   private T;
   private net: Net | null = null;
@@ -119,7 +122,7 @@ export class NetView {
           <button type="button" data-i="read" class="${btn}">↻ ${T.read}</button>
           <label class="text-terminal-dim">${T.every} <select data-i="every" class="${field}"><option value="0" class="bg-gray-900">${T.off}</option>${[1, 2, 5].map((m) => `<option value="${m * 60}" class="bg-gray-900">${T.min(m)}</option>`).join('')}</select></label>
           <span data-i="stat" class="text-terminal-dim" aria-live="polite"></span></div>
-        <p class="text-terminal-dim max-w-4xl">${T.intro}</p>
+        <p data-i="intro" class="text-terminal-dim max-w-4xl">${T.intro}</p>
       </div>
       <div data-i="tbar" class="space-y-1" hidden>
         <div class="flex flex-wrap items-center gap-2"><b class="text-terminal-cyan">≋ ${T.traffic.title}</b>
@@ -179,6 +182,16 @@ export class NetView {
   }
   /** Another account or region was picked */
   changed() { if (!this.el.hidden && this.key(this.scopes()) !== this.scopeKey) this.load(); }
+  /** A network that is not read from AWS (/terraform: the states, or a simulated plan): drawn as is, nothing to read again or to measure */
+  show(n: Net) {
+    this.tStop(true);
+    this.net = n; this.nextAt = 0;
+    for (const i of ['read', 'every', 'stat', 'intro']) (this.q(i).closest('label') ?? this.q(i)).hidden = true;
+    this.render();
+    this.q('tbar').hidden = true;
+  }
+  /** Follows this packet on the map shown */
+  follow(from: string, to: string) { this.q<HTMLSelectElement>('from').value = from; this.q<HTMLInputElement>('to').value = to; this.run(); }
   /** Disconnected: nothing of the previous account stays on screen */
   reset() {
     this.ctl?.abort(); this.ctl = null; this.net = null; this.cells = []; this.scopeKey = ''; this.nextAt = 0; this.opened.clear();
