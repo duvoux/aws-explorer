@@ -41,6 +41,10 @@ Screenshots of the demo (fictitious data).
 - **Sphere and 3D views** of the resources (Babylon.js).
 - **Several accounts**: several profiles, or the accounts of your AWS Organization (read-only, through an
   assumed role), with the organization tree.
+- **Terraform states** kept in S3, with `--tfstate`: [duvoux.net/terraform](https://duvoux.net/terraform) compares
+  them with the account and [duvoux.net/monde](https://duvoux.net/monde) draws them. The bridge reads the state
+  itself and gives the page only addresses, types, ids, names, dependencies and routing: the other attributes,
+  passwords included, are dropped. The page cannot name another object than those given at launch.
 - Changes with `--write` (start, stop, scale, update…), each one confirmed; deletions with `--delete`, by
   typing the resource's name again.
 
@@ -83,6 +87,7 @@ aws sso login --profile my-profile                          # if you use SSO
 python3 public/aws/aws-bridge.py --profile my-profile        # read-only
 python3 public/aws/aws-bridge.py --profile my-profile --write --ssm
 python3 public/aws/aws-bridge.py --all-profiles --assume-role OrganizationAccountAccessRole
+python3 public/aws/aws-bridge.py --profile my-profile --tfstate s3://my-states/prod/   # every *.tfstate of the folder
 python3 public/aws/aws-bridge.py --help
 ```
 
