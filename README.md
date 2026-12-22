@@ -35,6 +35,9 @@ Screenshots of the demo (fictitious data).
 - **Identity**: who can do what (users, roles and who can assume them, groups, policies, Identity Center,
   OIDC/SAML/Cognito providers), alerts (root, MFA, old keys, external access, `*:*` rights) and a policy
   simulator.
+- **Network**: a live map of VPCs, transit gateway route tables, inspection firewall and ways out; a packet
+  followed there and back, who reaches whom, routing problems. On request, the traffic per minute from CloudWatch
+  (billed by AWS: the price per hour is on the button, and it stops by itself after an hour).
 - **Sphere and 3D views** of the resources (Babylon.js).
 - **Several accounts**: several profiles, or the accounts of your AWS Organization (read-only, through an
   assumed role), with the organization tree.
