@@ -13,6 +13,7 @@ import { escapeHtml as esc, post, type AwsError, type Res, type State } from './
 import type { Ctx } from './awsWrite';
 import { analyze, endpointsOf, type Endpoint } from './awsReach';
 import { simpleMenu, type MenuItem } from './awsMenu';
+import type { MapNode, ServiceMap } from './awsService';
 
 type Lang = 'fr' | 'en' | 'es';
 export interface N {
@@ -921,6 +922,88 @@ export class ChainView {
         { kind: T.autoscaling, title: '', lazy: async () => this.ecsScaling(s) },
       ],
     });
+  }
+
+  /** An ECS service as a map: DNS names whose rule leads to it, load balancer, what else that load balancer serves,
+   *  then the stores whose security groups let it in and the secrets its task definition names. Only what the
+   *  inventory and the free Describe* calls say: nothing here is measured traffic. */
+  async serviceMap(s: Res): Promise<ServiceMap> {
+    const x = s.raw;
+    const cols: MapNode[][] = [[], [], [], []];
+    const links: ServiceMap['links'] = [];
+    const node = (r: Res, more: Partial<MapNode> = {}): MapNode => ({ id: r.key, key: r.key, name: r.name, kind: r.kind, state: r.state, status: r.status, ...more });
+    const tgsOf = (v: Res) => (v.raw.loadBalancers ?? []).map((l: any) => this.tgByArn(l.targetGroupArn, v)).filter(Boolean) as Res[];
+    const lbOf = (tg: Res) => (tg.raw.LoadBalancerArns ?? []).map((a: string) => this.all('load balancer', tg).find((l) => l.id === a)).filter(Boolean) as Res[];
+    const mine = tgsOf(s), ids = new Set(mine.map((t) => t.id));
+    const lbs = [...new Set(mine.flatMap(lbOf))];
+    const me = node(s, { on: true, status: `${x.runningCount}/${x.desiredCount}` });
+    const others: MapNode[] = [];
+    for (const lb of lbs) {
+      cols[1].push(node(lb, { status: String((lb.raw.AvailabilityZones ?? []).length || '') }));
+      links.push([lb.key, me.id, true]);
+      const m = await this.lbModel(lb);
+      const hosts = m.listeners.flatMap((l) => l.rules).filter((r) => (r.Actions ?? []).some((a: any) => a.Type === 'forward' && this.fwdTgs(a).some((t) => ids.has(t.arn))))
+        .flatMap((r) => (r.Conditions ?? []).filter((c: any) => c.Field === 'host-header').flatMap((c: any) => c.HostHeaderConfig?.Values ?? c.Values ?? [])) as string[];
+      const recs = await this.recordsTo(lb, [lb.raw.DNSName], []);
+      const lead = hosts.length ? recs.filter((r) => hosts.some((h) => certCovers(h, r.title))) : recs;
+      for (const r of (lead.length ? lead : recs).slice(0, 2)) { const id = `dns|${r.title}`; if (!cols[0].some((n) => n.id === id)) cols[0].push({ id, name: r.title, kind: 'dns', state: 'ok' }); links.push([id, lb.key, true]); }
+      // what else this load balancer serves: services, or bare target groups
+      for (const tg of this.all('target group', lb).filter((t) => !ids.has(t.id) && lbOf(t).includes(lb))) {
+        const v = this.all('ecs service', lb).find((z) => tgsOf(z).includes(tg));
+        const n = v ? node(v, { status: `${v.raw.runningCount}/${v.raw.desiredCount}` }) : node(tg);
+        if (!others.some((o) => o.id === n.id)) others.push(n);
+        links.push([lb.key, n.id, false]);
+      }
+    }
+    const kept = others.slice(0, 3);
+    cols[2] = [...kept.slice(0, Math.ceil(kept.length / 2)), me, ...kept.slice(Math.ceil(kept.length / 2))];
+    // stores: the security group of the store admits the one of the service, on this port
+    const sgs = (v: Res): string[] => v.raw.networkConfiguration?.awsvpcConfiguration?.securityGroups ?? [];
+    const rel = this.ctx.rel();
+    for (const r of this.inv()?.res ?? []) {
+      if (cols[3].length > 4) break;
+      if (r.acct !== s.acct || r.region !== s.region || !/^(rds|elasticache|memorydb|docdb|opensearch|redshift|msk|efs)/.test(r.kind)) continue;
+      const perms = (rel?.edges(r.key) ?? []).filter((e) => e.dir === 'out').map((e) => this.res(e.key)).filter((g) => g?.kind === 'security group').flatMap((g) => g!.raw.IpPermissions ?? []);
+      const port = (v: Res) => perms.find((p: any) => (p.UserIdGroupPairs ?? []).some((g: any) => sgs(v).includes(g.GroupId)));
+      const p = port(s);
+      if (!p) continue;
+      cols[3].push(node(r, { port: p.FromPort }));
+      links.push([me.id, r.key, true]);
+      for (const o of kept) { const v = o.kind === 'ecs service' ? this.res(o.key!) : undefined; if (v && port(v)) links.push([o.id, r.key, false]); }
+    }
+    const td = x.taskDefinition ? (await this.g(s, 'ecs', 'DescribeTaskDefinition', { taskDefinition: x.taskDefinition }).catch(() => null))?.taskDefinition : null;
+    const secrets = [...new Set((td?.containerDefinitions ?? []).flatMap((c: any) => (c.secrets ?? []).map((v: any) => String(v.valueFrom ?? ''))))] as string[];
+    for (const ref of secrets.slice(0, 2)) {
+      const r = (this.inv()?.res ?? []).find((z) => (z.kind === 'secret' || z.kind === 'ssm parameter') && z.acct === s.acct && (ref.startsWith(z.id) || z.id.startsWith(ref) || ref.endsWith(`parameter${z.name}`)));
+      const n: MapNode = r ? node(r) : { id: ref, name: (ref.split(/:secret:|parameter/)[1] ?? tail(ref)).replace(/-[A-Za-z0-9]{6}$/, ''), kind: 'secret' };
+      cols[3].push(n);
+      links.push([me.id, n.id, false]);
+    }
+    const dep = (x.deployments ?? []).find((d: any) => d.status === 'PRIMARY') ?? x.deployments?.[0];
+    const refs = new Set([s.key, ...mine.map((t) => t.key)]);
+    const alarms = (this.inv()?.res ?? []).filter((a) => a.kind === 'cloudwatch alarm' && (rel?.edges(a.key) ?? []).some((e) => refs.has(e.key)));
+    const targets = (await Promise.all(mine.map((t) => this.health(t, [])))).flat();
+    const role = td?.taskRoleArn ? (this.inv()?.res ?? []).find((z) => z.kind === 'iam role' && (z.id === td.taskRoleArn || z.raw?.Arn === td.taskRoleArn)) : undefined;
+    return {
+      cols: cols.filter((c) => c.length), links: links.filter(([a, b]) => cols.some((c) => c.some((n) => n.id === a)) && cols.some((c) => c.some((n) => n.id === b))),
+      facts: {
+        rollout: dep?.rolloutState, running: x.runningCount, desired: x.desiredCount, image: String(td?.containerDefinitions?.[0]?.image ?? '').split('/').pop() ?? '', td: tdName(x.taskDefinition ?? ''),
+        cpu: td?.cpu, memory: td?.memory, launch: x.launchType, cluster: tail(x.clusterArn ?? ''), role: td?.taskRoleArn ? { name: tail(td.taskRoleArn), key: role?.key } : undefined, deployed: dep?.createdAt,
+        healthy: targets.filter((t) => t.TargetHealth?.State === 'healthy').length, targets: targets.length, reason: targets.find((t) => t.TargetHealth?.State === 'unhealthy')?.TargetHealth?.Description,
+        alarms: alarms.map((a) => ({ name: a.name, key: a.key, state: a.state, status: a.status })),
+      },
+      logs: [...new Set((td?.containerDefinitions ?? []).map((c: any) => c.logConfiguration?.options?.['awslogs-group']).filter(Boolean) as string[])],
+    };
+  }
+
+  /** The last lines of a log group (FilterLogEvents, not billed): the last two minutes, else the last half hour */
+  async lastLines(near: Res, group: string, n = 5): Promise<{ t: number; m: string }[]> {
+    for (const min of [2, 30]) {
+      const r = await this.g(near, 'logs', 'FilterLogEvents', { logGroupName: group, startTime: Date.now() - min * 60e3 }, 1000);
+      const ev = (r?.events ?? []) as any[];
+      if (ev.length) return ev.slice(-n).map((e) => ({ t: Number(e.timestamp), m: String(e.message ?? '').trim() }));
+    }
+    return [];
   }
 
   private async ecsScaling(s: Res): Promise<N[]> {

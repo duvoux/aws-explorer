@@ -5,6 +5,7 @@
 // Also: the neighbourhood graph drawn in the detail panel.
 
 import type { Inventory, Res, State } from './aws';
+import { LOOK, stateColors } from './awsLook';
 
 /** EC2-style IDs (i-…, vpc-…, subnet-…): a link even when the resource is not in the inventory */
 const ID_RE = /^(i|vol|vpc|subnet|sg|eni|rtb|igw|eigw|nat|eipalloc|acl|vpce|pcx|tgw|tgw-attach|lt|ami|snap|key|vgw|cgw|vpn|fl|fs|fsmt|sir|dopt|elbv2|lb)-[0-9a-f]{8,17}$/;
@@ -216,7 +217,7 @@ export class Relations {
 
 // ── Neighbourhood graph (canvas): the resource in the middle, its links on a ring, theirs on an outer ring ──
 
-const COLOR: Record<State, string> = { ok: '#22c55e', warn: '#eab308', bad: '#ef4444', pending: '#f97316', done: '#6b7280', term: '#9ca3af' };
+const TERM_COLOR: Record<State, string> = { ok: '#22c55e', warn: '#eab308', bad: '#ef4444', pending: '#f97316', done: '#6b7280', term: '#9ca3af' };
 
 export function drawGraph(canvas: HTMLCanvasElement, rel: Relations, key: string, depth: number, onOpen: (key: string) => void, onHover?: (r: Res | null, x: number, y: number) => void): () => void {
   const nodes = rel.around(key, depth);
@@ -248,6 +249,7 @@ export function drawGraph(canvas: HTMLCanvasElement, rel: Relations, key: string
   }
   const css = getComputedStyle(document.documentElement);
   const fg = css.getPropertyValue('--t-white').trim() || '#ddd', dim = css.getPropertyValue('--t-dim').trim() || '#888', cyan = css.getPropertyValue('--t-cyan').trim() || '#0ff';
+  const COLOR = stateColors(TERM_COLOR);
   let hover: string | null = null;
   const draw = () => {
     ctx.clearRect(0, 0, W, H);
@@ -259,9 +261,17 @@ export function drawGraph(canvas: HTMLCanvasElement, rel: Relations, key: string
       ctx.strokeStyle = hover && (hover === n.key || hover === n.parent) ? cyan : 'rgba(150,150,150,0.35)';
       ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
     }
-    ctx.font = '11px ui-monospace, monospace';
+    ctx.font = LOOK ? `12px ${css.getPropertyValue('--lk-font') || 'sans-serif'}` : '11px ui-monospace, monospace';
     ctx.textAlign = 'center';
     const many = nodes.length > 18;
+    // where a label is already written: in this look the next one goes lower, or is left out
+    const taken: [number, number, number][] = [];
+    const free = (text: string, x: number, y: number) => {
+      const w = ctx.measureText(text).width / 2 + 3;
+      if (taken.some(([a, b, c]) => Math.abs(b - y) < 12 && Math.abs(a - x) < c + w)) return false;
+      taken.push([x, y, w]);
+      return true;
+    };
     for (const [k, p] of pos) {
       const rad = p.level === 0 ? 9 : p.level === 1 ? 6 : 4;
       ctx.fillStyle = COLOR[p.r.state];
@@ -270,8 +280,9 @@ export function drawGraph(canvas: HTMLCanvasElement, rel: Relations, key: string
       if (p.level <= 1 || !many || k === hover) {
         ctx.fillStyle = p.level === 0 ? cyan : p.level === 1 ? fg : dim;
         const label = p.r.name.length > 26 ? p.r.name.slice(0, 25) + '…' : p.r.name;
-        ctx.fillText(label, p.x, p.y + rad + 11);
-        if (p.level <= 1) { ctx.fillStyle = dim; ctx.fillText(p.r.kind, p.x, p.y - rad - 4); }
+        if (!LOOK) ctx.fillText(label, p.x, p.y + rad + 11);
+        else { const y = [11, 24, 37].map((d) => p.y + rad + d).find((v) => free(label, p.x, v)); if (y || k === hover) ctx.fillText(label, p.x, y ?? p.y + rad + 11); }
+        if (p.level <= 1 && (!LOOK || free(p.r.kind, p.x, p.y - rad - 4))) { ctx.fillStyle = dim; ctx.fillText(p.r.kind, p.x, p.y - rad - 4); }
       }
     }
   };

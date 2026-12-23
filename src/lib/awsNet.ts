@@ -4,6 +4,7 @@
 // On request, the traffic of each link per minute (CloudWatch, billed: the price is on the button, and it stops by
 // itself after an hour); see awsNetTraffic.ts.
 
+import { LOOK } from './awsLook';
 import { escapeHtml as esc } from './aws';
 import type { Ctx } from './awsWrite';
 import { checks, diff, loadNet, mainSubnet, matrix, roundTrip, sampleIp, validTarget, MATRIX_MAX, type Cell, type Change, type Check, type CheckId, type Net, type NetError, type Note, type Path, type Route, type RoundTrip, type Scope, type Subnet, type Tier, type Verdict, type Vpc } from './awsNetModel';
@@ -13,6 +14,8 @@ import { priceOf } from './awsCost';
 const btn = 'border border-terminal-green/40 text-terminal-green rounded px-2 hover:bg-terminal-green/10 disabled:opacity-40';
 const field = 'bg-transparent border border-terminal-green/30 rounded px-1 text-terminal-green focus:outline-none focus:border-terminal-green';
 const COLORS = ['#3b82f6', '#14b8a6', '#a855f7', '#f59e0b', '#ec4899', '#84cc16', '#06b6d4', '#f97316'];
+/** a colour of the map, as text that stays readable on a light page */
+const ink = (c: string) => (LOOK ? `color-mix(in srgb, ${c} 55%, var(--lk-ink))` : c);
 const TIER: Record<Tier, string> = { firewall: '#ef4444', tgw: '#a855f7', public: '#f59e0b', private: '#3b82f6', isolated: '#64748b' };
 const EVERY = 'aws.net.every', TEVERY = 'aws.net.traffic.every';
 /** The traffic reading stops by itself after this long: nobody pays for a forgotten tab */
@@ -246,7 +249,7 @@ export class NetView {
     return `<div class="text-terminal-dim">${this.link(t.id, t.name, 'text-terminal-dim')}</div>` + t.routes.filter((r) => r.kind !== 'local').map((r) => `<div class="${r.blackhole ? 'text-terminal-red' : 'text-terminal-white'} break-all" title="${esc(r.target)}">${esc(r.dst)} → ${esc(this.short(r))}${r.blackhole ? ' ✕' : ''}</div>`).join('');
   };
   private subnetBox = (s: Subnet) => `<div class="rounded border p-1 min-w-0" style="border-color:${TIER[s.tier]}80" data-node="s:${esc(s.id)}">
-    <div class="flex flex-wrap justify-between gap-x-2">${this.link(s.id, s.name)}<span style="color:${TIER[s.tier]}">${this.T.tier[s.tier]}</span></div>
+    <div class="flex flex-wrap justify-between gap-x-2">${this.link(s.id, s.name)}<span style="color:${ink(TIER[s.tier])}">${this.T.tier[s.tier]}</span></div>
     <div class="text-terminal-cyan">${esc(s.cidr)}</div>${this.routes(s.rtb)}</div>`;
 
   private byAz(v: Vpc, tiers: Tier[], cols: string) {
@@ -261,7 +264,7 @@ export class NetView {
     const many = new Set([...n.vpcs.values()].map((x) => x.account)).size > 1;
     const badges = [v.env, v.igw ? 'IGW' : '', nats.length ? `${nats.length} NAT` : ''].filter(Boolean).map((x) => `<span class="border border-current rounded px-1 text-terminal-dim">${esc(x)}</span>`).join(' ');
     const k = `v:${v.id}`;
-    return `<div class="rounded border border-terminal-green/20 p-2 space-y-1 min-w-0" style="border-left:4px solid ${color}" data-node="${esc(k)}">
+    return `<div class="rounded border border-terminal-green/20 p-2 space-y-1 min-w-0" style="${LOOK ? `border-color:${color}` : `border-left:4px solid ${color}`}" data-node="${esc(k)}">
       <div class="flex flex-wrap items-baseline justify-between gap-x-2">${this.link(v.id, v.name, 'font-bold text-terminal-green')}<span class="text-terminal-cyan">${v.cidrs.map(esc).join(', ')}</span></div>
       <div class="flex flex-wrap gap-1">${badges}${many ? `<span class="text-terminal-dim">${esc(v.account)}</span>` : ''}</div>
       ${this.slots(v)}${nats.map((g) => this.slot(`n:${g.id}`, `⇅ ${g.name}`)).join('')}
@@ -297,7 +300,7 @@ export class NetView {
     const groups = [...rtbs.map((t) => ({ title: t.name, color: this.color.get(t.id)!, list: spokes.filter((v) => attOf(v)?.rtb === t.id) })),
       { title: T.other, color: '#64748b', list: spokes.filter((v) => !rtbs.some((t) => t.id === attOf(v)?.rtb)) }].filter((g) => g.list.length);
     const head = (t: string) => `<div class="text-terminal-dim uppercase tracking-wide">${esc(t)}</div>`;
-    const group = (g: (typeof groups)[number]) => `<div class="space-y-1"><div style="color:${g.color}">${esc(g.title)}</div>${g.list.map((v) => this.vpcCard(v, g.color)).join('')}</div>`;
+    const group = (g: (typeof groups)[number]) => `<div class="space-y-1"><div style="color:${ink(g.color)}">${esc(g.title)}</div>${g.list.map((v) => this.vpcCard(v, g.color)).join('')}</div>`;
 
     if (!n.tgws.size && !rtbs.length) {
       map.innerHTML = `<p class="text-terminal-dim mb-2">${T.noTgw}</p><div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3 items-start">${vpcs.map((v) => this.vpcCard(v, colorOf(v))).join('')}</div>`;
@@ -308,7 +311,7 @@ export class NetView {
           <div>${this.link(t.id, t.name, 'font-bold')} <span class="text-terminal-dim">${T.assoc} ${users(t.id).map((v) => esc(v.name)).join(', ') || T.nobody}</span></div>
           ${t.routes.map((r) => `<div class="flex justify-between gap-2 ${r.blackhole ? 'text-terminal-red' : 'text-terminal-white'}"><span>${esc(r.dst)}</span><span class="text-right break-all">${r.blackhole ? '✕ blackhole' : `→ ${esc(r.atts.map((x) => { const a = n.atts.get(x); return a ? this.vname(a.resource) : x; }).join(' / '))}`}${r.propagated ? ' <span class="text-terminal-dim">↻</span>' : ''}</span></div>`).join('')}
           ${t.partial ? `<div class="text-terminal-yellow">${T.partial}</div>` : ''}</div>`).join('') || `<div class="text-terminal-yellow">${T.noTable}</div>`}</div>`).join('');
-      const exits = hubs.filter((v) => v.igw).map((v) => `<div class="rounded border p-2 space-y-1" style="border-color:${TIER.public}" data-node="x:${esc(v.id)}"><b style="color:${TIER.public}">🌐 ${T.internet}</b><div class="text-terminal-dim">${esc(v.name)}</div>${[...n.nats.values()].filter((g) => g.vpc === v.id).flatMap((g) => [...g.ips.map((ip) => `<div>${this.link(g.id, ip)}</div>`), this.slot(`n:${g.id}`)]).join('')}</div>`).join('');
+      const exits = hubs.filter((v) => v.igw).map((v) => `<div class="rounded border p-2 space-y-1" style="border-color:${TIER.public}" data-node="x:${esc(v.id)}"><b style="color:${ink(TIER.public)}">🌐 ${T.internet}</b><div class="text-terminal-dim">${esc(v.name)}</div>${[...n.nats.values()].filter((g) => g.vpc === v.id).flatMap((g) => [...g.ips.map((ip) => `<div>${this.link(g.id, ip)}</div>`), this.slot(`n:${g.id}`)]).join('')}</div>`).join('');
       const out = [...n.atts.values()].filter((a) => a.type !== 'vpc').map((a) => `<div>${this.link(a.id, a.name)} <span class="text-terminal-dim">${esc(a.type)}</span></div>${this.slot(`a:${a.id}`)}`).join('');
       map.innerHTML = `<svg data-i="svg" class="absolute inset-0 w-full h-full pointer-events-none hidden lg:block" aria-hidden="true"></svg>
         <div class="grid grid-cols-[minmax(0,1fr)] gap-6 lg:gap-x-12 items-start lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)_minmax(0,1.4fr)_minmax(0,.55fr)]">

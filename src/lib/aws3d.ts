@@ -4,6 +4,7 @@
 
 import { isLite, whenSized, QUALITIES, savedQuality, saveQuality, type Quality } from './render3d';
 import { escapeHtml, type Hub, type Inventory, type Res } from './aws';
+import { LOOK, fold, stateColors } from './awsLook';
 import type { Cluster3DScene, Node3D, Pick3D, Pod3D, PodState, Svc3D, World } from './k8s3dScene';
 
 type Lang = 'fr' | 'en' | 'es';
@@ -50,7 +51,7 @@ const L = {
   },
 };
 
-export const RES_COLORS: Record<PodState, string> = { ok: '#2bff88', warn: '#ffd23f', bad: '#ff3b4e', pending: '#ff9f1c', done: '#6b7280', term: '#9ca3af' };
+export const RES_COLORS: Record<PodState, string> = stateColors({ ok: '#2bff88', warn: '#ffd23f', bad: '#ff3b4e', pending: '#ff9f1c', done: '#6b7280', term: '#9ca3af' }, true);
 const field = 'bg-black/40 border border-terminal-green/40 rounded px-1 py-0.5 text-terminal-white text-xs';
 const btn = 'border border-terminal-green/40 text-terminal-green hover:bg-terminal-green/10 rounded px-2 py-0.5 text-xs';
 
@@ -100,17 +101,18 @@ export class Aws3DView {
           <label class="flex items-center justify-between gap-2 text-terminal-dim">${T.sortBy}<select data-pref="sort" class="${field}">${SORTS.map((g) => `<option value="${g}">${T.sorts[g]}</option>`).join('')}</select></label>
           <label class="flex items-center gap-2 text-terminal-white"><input data-svc type="checkbox" checked /> ${T.hubs}</label>
           <ul class="space-y-0.5 text-terminal-white">
-            ${(Object.keys(RES_COLORS) as PodState[]).map((s) => `<li><button type="button" data-state="${s}" aria-pressed="false" class="w-full flex items-center gap-2 rounded px-1 border border-transparent hover:border-terminal-green/40 text-left"><span class="inline-block w-3 h-3 rounded-full" style="background:${RES_COLORS[s]};box-shadow:0 0 6px ${RES_COLORS[s]}"></span>${T.states[s]} <span data-count="${s}" class="text-terminal-dim ml-auto"></span></button></li>`).join('')}
+            ${(Object.keys(RES_COLORS) as PodState[]).map((s) => `<li><button type="button" data-state="${s}" aria-pressed="false" class="w-full flex items-center gap-2 rounded px-1 border border-transparent hover:border-terminal-green/40 text-left"><span class="inline-block w-3 h-3 rounded-full" style="background:${RES_COLORS[s]}${LOOK ? '' : `;box-shadow:0 0 6px ${RES_COLORS[s]}`}"></span>${T.states[s]} <span data-count="${s}" class="text-terminal-dim ml-auto"></span></button></li>`).join('')}
             <li class="flex items-center justify-between gap-2 text-terminal-dim"><span>${T.stateHint}</span><button type="button" data-act="all-states" class="${btn}" hidden>${T.showAll}</button></li>
             <li class="flex items-center gap-2"><span class="inline-block w-3 h-1" style="background:#36e7ff"></span>healthy <span class="inline-block w-3 h-1 ml-2" style="background:#ff3b4e"></span>unhealthy</li>
           </ul>
-          <p class="text-terminal-dim">${T.help}</p>
+          <p data-help class="text-terminal-dim">${T.help}</p>
           <label class="flex items-center justify-between gap-2 text-terminal-dim">${T.render}<select data-quality class="${field}">${QUALITIES.map((q) => `<option value="${q}">${T.qualities[q]}</option>`).join('')}</select></label>
           <p data-diag class="text-terminal-dim break-words"></p>
           <div data-info class="border border-terminal-green/20 rounded p-2 text-terminal-white whitespace-pre-wrap break-words">${T.pick}</div>
         </aside>
       </div>`;
     const q = <E extends HTMLElement>(s: string) => el.querySelector(s) as E;
+    fold(q('[data-help]'), o.lang);
     this.canvas = q('[data-canvas]');
     this.canvas.addEventListener('contextmenu', (e) => {
       const p = this.hovered;
@@ -186,8 +188,8 @@ export class Aws3DView {
       const s = b.dataset.state as PodState;
       b.setAttribute('aria-pressed', String(on.has(s)));
       b.style.opacity = on.size && !on.has(s) ? '0.45' : '';
-      b.style.borderColor = on.has(s) ? 'rgba(0,255,65,.7)' : '';
-      b.style.background = on.has(s) ? 'rgba(0,255,65,.12)' : '';
+      b.style.borderColor = on.has(s) && !LOOK ? 'rgba(0,255,65,.7)' : '';
+      b.style.background = on.has(s) && !LOOK ? 'rgba(0,255,65,.12)' : '';
     }
     (this.el.querySelector('[data-act="all-states"]') as HTMLElement).hidden = !on.size;
   }

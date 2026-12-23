@@ -1,4 +1,6 @@
 ---
+import ToolIcon from './ToolIcon.astro';
+import '../styles/tools-aws.css';
 // /aws: AWS console of the visitor's own account, through the local bridge (public/aws/aws-bridge.py → boto3): inventory of
 // every resource (≈90 types + every tagged resource), relations between them (list + graph), every API operation,
 // CloudWatch Logs (search, live tail, Insights), CloudTrail, SSM (shell, Run Command), sphere and 3D views.
@@ -65,19 +67,52 @@ const S = {
   },
 }[lang];
 
+// The control-room look says the same in fewer words, the rest on request
+const K = {
+  fr: {
+    demo: 'Compte de démonstration', demoSub: 'Tout se passe dans votre navigateur.', demoGo: 'Ce qu’il y a à trouver',
+    finds: ['Les paiements échouent depuis cette nuit : trouvez pourquoi, et réparez', 'Un SSH ouvert au monde entier', 'Un volume non chiffré, rattaché à rien', 'Une stack CloudFormation en échec', 'Une instance oubliée dans une autre région', 'Un hôte de l’ALB que son certificat ne couvre pas', 'Un add-on EKS dégradé', 'Un compte sans MFA et une vieille clé d’accès', 'Un rôle que n’importe qui peut assumer', 'Une personne désactivée dans Entra ID, encore administratrice par son groupe (vue Chemins)'],
+    demoLost: 'Vos modifications sont perdues au rechargement.', demoTry: 'Essayer sans compte AWS', demoNote: 'Un compte fictif, simulé dans votre navigateur. Rien n’est réel.',
+    run: 'Lancez-le avec votre profil', sso: 'En SSO, faites d’abord', options: 'Options du pont',
+    opts: [['--region eu-west-3', 'une autre région par défaut'], ['--write', 'permettre les modifications'], ['--delete', 'permettre les suppressions'], ['--ssm', 'ouvrir un shell dans vos instances'], ['--profile a --profile b', 'plusieurs comptes (ou --all-profiles)'], ['--assume-role NOM', 'les autres comptes de l’organisation, en lecture seule']],
+    safe: 'Vos identifiants restent sur votre machine, et le pont ne fait que lire tant que vous n’en décidez pas autrement.', safeMore: 'Ce que le pont accepte et refuse', session: 'Session', region: 'Région',
+    keys: 'Raccourcis clavier', k: [['1 à 9, 0', 'les vues, dans l’ordre du menu'], ['v', 'sphère'], ['n', 'réseau'], ['b', 'facturation'], ['/', 'filtrer'], ['r', 'actualiser'], ['a', 'actions sur la ressource (ou clic droit)'], ['⌘ ou Ctrl + clic', 'en choisir plusieurs'], ['Retour arrière', 'ressource précédente'], ['Échap', 'fermer le détail']],
+  },
+  en: {
+    demo: 'Demonstration account', demoSub: 'Everything happens in your browser.', demoGo: 'What there is to find',
+    finds: ['Payments have been failing since last night: find out why, and fix it', 'SSH open to the whole world', 'An unencrypted volume, attached to nothing', 'A failed CloudFormation stack', 'An instance forgotten in another region', 'A load balancer host its certificate does not cover', 'A degraded EKS add-on', 'A user without MFA and an old access key', 'A role anyone can assume', 'Someone disabled in Entra ID, still an administrator through their group (Paths view)'],
+    demoLost: 'Your changes are lost on reload.', demoTry: 'Try it without an AWS account', demoNote: 'A fictitious account, simulated in your browser. Nothing is real.',
+    run: 'Run it with your profile', sso: 'With SSO, first run', options: 'Bridge options',
+    opts: [['--region eu-west-3', 'another default region'], ['--write', 'allow changes'], ['--delete', 'allow deletions'], ['--ssm', 'open a shell in your instances'], ['--profile a --profile b', 'several accounts (or --all-profiles)'], ['--assume-role NAME', 'the other accounts of the organization, read-only']],
+    safe: 'Your credentials stay on your machine, and the bridge only reads unless you decide otherwise.', safeMore: 'What the bridge accepts and refuses', session: 'Session', region: 'Region',
+    keys: 'Keyboard shortcuts', k: [['1 to 9, 0', 'the views, in the order of the menu'], ['v', 'sphere'], ['n', 'network'], ['b', 'billing'], ['/', 'filter'], ['r', 'refresh'], ['a', 'actions on the resource (or right click)'], ['⌘ or Ctrl + click', 'pick several'], ['Backspace', 'previous resource'], ['Esc', 'close the details']],
+  },
+  es: {
+    demo: 'Cuenta de demostración', demoSub: 'Todo ocurre en su navegador.', demoGo: 'Lo que hay que encontrar',
+    finds: ['Los pagos fallan desde anoche: averigüe por qué y repárelo', 'Un SSH abierto a todo el mundo', 'Un volumen sin cifrar, conectado a nada', 'Una pila de CloudFormation fallida', 'Una instancia olvidada en otra región', 'Un host del balanceador que su certificado no cubre', 'Un add-on de EKS degradado', 'Un usuario sin MFA y una clave de acceso antigua', 'Un rol que cualquiera puede asumir', 'Una persona desactivada en Entra ID, todavía administradora por su grupo (vista Caminos)'],
+    demoLost: 'Sus cambios se pierden al recargar.', demoTry: 'Probar sin cuenta AWS', demoNote: 'Una cuenta ficticia, simulada en su navegador. Nada es real.',
+    run: 'Ejecútelo con su perfil', sso: 'Con SSO, ejecute antes', options: 'Opciones del puente',
+    opts: [['--region eu-west-3', 'otra región por defecto'], ['--write', 'permitir los cambios'], ['--delete', 'permitir las eliminaciones'], ['--ssm', 'abrir un shell en sus instancias'], ['--profile a --profile b', 'varias cuentas (o --all-profiles)'], ['--assume-role NOMBRE', 'las demás cuentas de la organización, en solo lectura']],
+    safe: 'Sus credenciales se quedan en su máquina, y el puente solo lee mientras usted no decida otra cosa.', safeMore: 'Lo que el puente acepta y rechaza', session: 'Sesión', region: 'Región',
+    keys: 'Atajos de teclado', k: [['1 a 9, 0', 'las vistas, en el orden del menú'], ['v', 'esfera'], ['n', 'red'], ['b', 'facturación'], ['/', 'filtrar'], ['r', 'actualizar'], ['a', 'acciones sobre el recurso (o clic derecho)'], ['⌘ o Ctrl + clic', 'elegir varios'], ['Retroceso', 'recurso anterior'], ['Esc', 'cerrar el detalle']],
+  },
+}[lang];
+
 const btn = 'border border-terminal-green/50 text-terminal-green hover:bg-terminal-green/10 rounded px-3 py-1 font-mono text-sm transition-colors disabled:opacity-40';
 const field = 'bg-transparent border border-terminal-green/30 rounded px-2 py-1 text-terminal-green font-mono text-sm focus:outline-none focus:border-terminal-green';
 const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text-terminal-cyan';
 ---
 
 <div id="aws" data-lang={lang} class="font-mono text-sm">
-  <section id="aws-connect" class="border border-terminal-green/30 rounded p-4 mb-6" hidden>
+  <section id="aws-connect" class="lk-connect border border-terminal-green/30 rounded p-4 mb-6" hidden>
     <h2 class="text-lg text-terminal-green font-bold mb-3">{S.connectTitle}</h2>
     <p id="aws-connect-error" class="text-terminal-red mb-3" hidden></p>
-    <p class="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1"><a id="aws-demo" href="#demo" class={`${btn} border-terminal-yellow/60 text-terminal-yellow`}>{S.demoTry}</a> <span class="text-terminal-dim text-xs">{S.demoNote}</span></p>
+    <p class="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1"><a id="aws-demo" href="#demo" class={`${btn} lk-primary border-terminal-yellow/60 text-terminal-yellow`}><span class="lk-skip">{S.demoTry}</span><span class="lk-only">{K.demoTry}</span></a> <span class="lk-skip text-terminal-dim text-xs">{S.demoNote}</span><span class="lk-only text-terminal-dim">{K.demoNote}</span></p>
     <ol class="list-decimal ml-5 space-y-3 text-terminal-white">
       <li>{S.step1} <a href={`/aws/aws-bridge.py?v=${bridgeHash}`} download="aws-bridge.py" class="text-terminal-cyan underline">aws-bridge.py</a> {S.step1b} <code class={code}>pip3 install boto3</code>{S.step1c}</li>
-      <li>{S.step2} <code class={code}>aws sso login --profile …</code>{S.step2x} <code class={code}>python3 aws-bridge.py --profile mon-profil</code> <span class="text-terminal-dim">· {S.step2b} <code class={code}>--region eu-west-3</code> · {S.flags} <code class={code}>--write</code> <code class={code}>--delete</code> <code class={code}>--ssm</code> · {S.multi} <code class={code}>--profile a --profile b</code> <code class={code}>--all-profiles</code> <code class={code}>--assume-role OrganizationAccountAccessRole</code></span></li>
+      <li class="lk-only">{K.run}<br /><code class={code}>python3 aws-bridge.py --profile mon-profil</code><p class="text-terminal-dim">{K.sso} <code class={code}>aws sso login --profile …</code></p>
+        <details class="lk-help"><summary>{K.options}</summary><dl class="lk-opts">{K.opts.map(([o, d]) => <div><dt><code class={code}>{o}</code></dt><dd>{d}</dd></div>)}</dl></details></li>
+      <li class="lk-skip">{S.step2} <code class={code}>aws sso login --profile …</code>{S.step2x} <code class={code}>python3 aws-bridge.py --profile mon-profil</code> <span class="text-terminal-dim">· {S.step2b} <code class={code}>--region eu-west-3</code> · {S.flags} <code class={code}>--write</code> <code class={code}>--delete</code> <code class={code}>--ssm</code> · {S.multi} <code class={code}>--profile a --profile b</code> <code class={code}>--all-profiles</code> <code class={code}>--assume-role OrganizationAccountAccessRole</code></span></li>
       <li>{S.step3}</li>
     </ol>
     <form id="aws-form" class="flex flex-wrap items-end gap-3 mt-4">
@@ -85,51 +120,56 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
       <label class="flex flex-col gap-1 text-terminal-dim grow">{S.token}<input id="aws-token" class={field} type="password" autocomplete="off" spellcheck="false" /></label>
       <button class={btn} type="submit">{S.connect}</button>
     </form>
-    <p class="text-terminal-dim text-xs mt-4">🔒 {S.security} <a href={lang === 'fr' ? '/aws/securite' : `/${lang}/aws/securite`} class="text-terminal-cyan underline">{S.secMore}</a></p>
+    <p class="lk-skip text-terminal-dim text-xs mt-4">🔒 {S.security} <a href={lang === 'fr' ? '/aws/securite' : `/${lang}/aws/securite`} class="text-terminal-cyan underline">{S.secMore}</a></p>
+    <div class="lk-only aws-safe"><p>{K.safe}</p>
+      <details class="lk-help"><summary>{K.safeMore}</summary><p>{S.security}</p><p><a href={lang === 'fr' ? '/aws/securite' : `/${lang}/aws/securite`} class="text-terminal-cyan underline">{S.secMore}</a></p></details></div>
     <p class="text-terminal-dim text-xs mt-1">{S.browser}</p>
     <p class="text-terminal-dim text-xs mt-1">🖥 {S.app} <a href="https://github.com/duvoux/aws-explorer/releases/latest" class="text-terminal-cyan underline">{S.appLink}</a></p>
   </section>
 
-  <section id="aws-app" hidden>
+  <section id="aws-app" class="lk-app" hidden>
     <div id="aws-demo-banner" class="border border-terminal-yellow/60 rounded px-3 py-1.5 mb-2 text-xs text-terminal-yellow" hidden>
-      <strong>{S.demoBanner}</strong> <span class="text-terminal-dim">{S.demoFind}</span>
+      <strong class="lk-skip">{S.demoBanner}</strong> <span class="lk-skip text-terminal-dim">{S.demoFind}</span>
+      <details class="lk-only"><summary><b>{K.demo}</b> <span class="aws-sub">{K.demoSub}</span> <u>{K.demoGo}</u></summary><ul>{K.finds.map((f) => <li>{f}</li>)}</ul><p>{K.demoLost}</p></details>
       <a id="aws-demo-leave" href="#" class="underline ml-1">{S.demoLeave}</a>
     </div>
-    <div class="flex flex-wrap items-center gap-x-4 gap-y-2 border border-terminal-green/30 rounded px-3 py-2 mb-2">
+    <div id="aws-status" class="lk-status flex flex-wrap items-center gap-x-4 gap-y-2 border border-terminal-green/30 rounded px-3 py-2 mb-2">
       <span id="aws-account" class="font-bold text-terminal-yellow"></span>
       <span id="aws-arn" class="text-terminal-cyan truncate max-w-[30rem]"></span>
       <span id="aws-mode" class="text-terminal-dim text-xs"></span>
       <span id="aws-calls" class="text-terminal-dim text-xs cursor-pointer" title="AWS"></span>
       <label id="aws-acct-wrap" class="ml-auto flex items-center gap-1 text-terminal-dim text-xs" hidden>{S.account}
         <select id="aws-acct" class={field}></select></label>
-      <label class="flex items-center gap-1 text-terminal-dim text-xs">region
+      <label class="flex items-center gap-1 text-terminal-dim text-xs"><span class="lk-skip">region</span><span class="lk-only">{K.region}</span>
         <select id="aws-region" class={field}></select></label>
-      <label class="flex items-center gap-1 text-terminal-dim text-xs">{S.every}
+      <label id="aws-every-wrap" class="flex items-center gap-1 text-terminal-dim text-xs"><span>{S.every}</span>
         <select id="aws-every" class={field}>
           <option value="0">{S.off}</option><option value="300">5 min</option><option value="900">15 min</option><option value="1800">30 min</option><option value="3600">1 h</option>
         </select></label>
       <span id="aws-next" class="text-terminal-dim text-xs tabular-nums" aria-live="off"></span>
-      <button id="aws-refresh" class={btn} type="button" title="r">↻ {S.refresh}</button>
+      <button id="aws-refresh" class={btn} type="button" title="r" aria-label={S.refresh}>↻ <span>{S.refresh}</span></button>
+      <button id="aws-session" class={`lk-only ${btn}`} type="button" aria-expanded="false" aria-controls="aws-status">{K.session} ▾</button>
       <button id="aws-disconnect" class={btn} type="button">{S.disconnect}</button>
       <pre id="aws-cost-detail" class="basis-full text-terminal-dim text-xs whitespace-pre-wrap" hidden></pre>
       <div id="aws-regions-use" class="basis-full"></div>
     </div>
-    <div class="flex flex-wrap items-center gap-2 mb-2">
-      <nav id="aws-tabs" class="flex flex-wrap gap-1" aria-label="views">
-        <button data-view="inventory" class={btn} type="button" title="1">☰ {S.inventory}</button>
-        <button data-view="api" class={btn} type="button" title="2">⚙ {S.api}</button>
-        <button data-view="sphere" class={btn} type="button" title="v">◍ {S.sphere}</button>
-        <button data-view="3d" class={btn} type="button" title="3">▲ 3D</button>
-        <button data-view="logs" class={btn} type="button" title="4">≡ {S.logs}</button>
-        <button data-view="trail" class={btn} type="button" title="5">🕵 {S.trail}</button>
-        <button data-view="ssm" class={btn} type="button" title="6">&gt;_ {S.ssm}</button>
-        <button data-view="org" class={btn} type="button" title="7">⌂ {S.org}</button>
-        <button data-view="iam" class={btn} type="button" title="8">🪪 {S.iam}</button>
-        <button data-view="chain" class={btn} type="button" title="9">⛓ {S.chain}</button>
-        <button data-view="reach" class={btn} type="button" title="0">⇄ {S.reach}</button>
-        <button data-view="net" class={btn} type="button" title="n">⬡ {S.net}</button>
-        <button data-view="billing" class={btn} type="button" title="b">€ {S.billing}</button>
+    <div class="lk-cols flex flex-wrap items-center gap-2 mb-2">
+      <nav id="aws-tabs" class="lk-side flex flex-wrap gap-1" aria-label="views">
+        <button data-view="inventory" class={btn} type="button" title="1"><span class="lk-skip">☰ </span><ToolIcon name="list" /><span class="lk-cap">{S.inventory}</span></button>
+        <button data-view="api" class={btn} type="button" title="2"><span class="lk-skip">⚙ </span><ToolIcon name="code" /><span class="lk-cap">{S.api}</span></button>
+        <button data-view="sphere" class={btn} type="button" title="v"><span class="lk-skip">◍ </span><ToolIcon name="sphere" /><span class="lk-cap">{S.sphere}</span></button>
+        <button data-view="3d" class={btn} type="button" title="3"><span class="lk-skip">▲ </span><ToolIcon name="cube" /><span class="lk-cap">3D</span></button>
+        <button data-view="logs" class={btn} type="button" title="4"><span class="lk-skip">≡ </span><ToolIcon name="logs" /><span class="lk-cap">{S.logs}</span></button>
+        <button data-view="trail" class={btn} type="button" title="5"><span class="lk-skip">🕵 </span><ToolIcon name="trail" /><span class="lk-cap">{S.trail}</span></button>
+        <button data-view="ssm" class={btn} type="button" title="6"><span class="lk-skip">&gt;_ </span><ToolIcon name="shell" /><span class="lk-cap">{S.ssm}</span></button>
+        <button data-view="org" class={btn} type="button" title="7"><span class="lk-skip">⌂ </span><ToolIcon name="org" /><span class="lk-cap">{S.org}</span></button>
+        <button data-view="iam" class={btn} type="button" title="8"><span class="lk-skip">🪪 </span><ToolIcon name="key" /><span class="lk-cap">{S.iam}</span></button>
+        <button data-view="chain" class={btn} type="button" title="9"><span class="lk-skip">⛓ </span><ToolIcon name="path" /><span class="lk-cap">{S.chain}</span></button>
+        <button data-view="reach" class={btn} type="button" title="0"><span class="lk-skip">⇄ </span><ToolIcon name="reach" /><span class="lk-cap">{S.reach}</span></button>
+        <button data-view="net" class={btn} type="button" title="n"><span class="lk-skip">⬡ </span><ToolIcon name="net" /><span class="lk-cap">{S.net}</span></button>
+        <button data-view="billing" class={btn} type="button" title="b"><span class="lk-skip">€ </span><ToolIcon name="euro" /><span class="lk-cap">{S.billing}</span></button>
       </nav>
+      <div class="lk-tools contents">
       <label id="aws-filter-wrap" class="flex items-center gap-1 text-terminal-yellow">/
         <input id="aws-filter" class={`${field} w-80`} placeholder="web|api  !stopped  type=ec2*  state=bad  tag:env=prod" autocomplete="off" spellcheck="false" />
       </label>
@@ -137,10 +177,11 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
       <span id="aws-count" class="text-terminal-dim text-xs"></span>
       <span id="aws-progress" class="text-terminal-dim text-xs"></span>
       <span id="aws-msg" class="text-terminal-red text-xs"></span>
+      </div>
     </div>
 
-    <div id="aws-inventory" hidden>
-      <div id="aws-kinds" class="flex flex-wrap gap-1 mb-2 text-xs"></div>
+    <div id="aws-inventory" class="lk-split" hidden>
+      <div id="aws-kinds" class="lk-kinds flex flex-wrap gap-1 mb-2 text-xs"></div>
       <div class="border border-terminal-green/30 rounded overflow-auto" style="height: 58vh">
         <table class="w-full text-left text-xs whitespace-nowrap">
           <thead id="aws-thead" class="sticky top-0 bg-terminal-bg text-terminal-yellow"></thead>
@@ -188,15 +229,16 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
     </div></div>
 
     <div id="aws-detail" class="border border-terminal-green/30 rounded mt-2" hidden>
-      <div class="flex flex-wrap items-center gap-2 border-b border-terminal-green/30 px-3 py-2">
+      <div class="aws-dhead flex flex-wrap items-center gap-2 border-b border-terminal-green/30 px-3 py-2">
         <button id="aws-dclose" class={btn} type="button">✕ esc</button>
         <button id="aws-dback" class={btn} type="button" title="backspace" hidden>← </button>
         <span id="aws-dtitle" class="text-terminal-cyan font-bold mr-2"></span>
         <span id="aws-dacts" class="flex flex-wrap gap-2"></span>
       </div>
+      <section id="aws-service" class="lk-only" hidden></section>
       <div id="aws-dwrite" class="flex flex-wrap items-center gap-2 px-3 py-1 border-b border-terminal-green/20 text-xs" hidden></div>
       <div id="aws-dhist" class="px-3 py-1 border-b border-terminal-green/20 text-xs"></div>
-      <div class="grid gap-2 p-2 lg:grid-cols-[minmax(20rem,28rem)_1fr] text-xs">
+      <div class="aws-links grid gap-2 p-2 lg:grid-cols-[minmax(20rem,28rem)_1fr] text-xs">
         <div id="aws-rels" class="overflow-auto" style="max-height: 46vh"></div>
         <div class="relative border border-terminal-green/20 rounded bg-black/40 min-w-0">
           <div class="absolute top-1 right-2 z-10 flex items-center gap-1 text-terminal-dim"><span id="aws-gdepth-label"></span>
@@ -209,7 +251,8 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
         <pre id="aws-dbody" class="p-2 text-xs text-terminal-white overflow-auto whitespace-pre-wrap break-all" style="max-height: 50vh"></pre></details>
     </div>
 
-    <p class="text-terminal-dim text-xs mt-2">
+    <details class="lk-only lk-help aws-keys"><summary>{K.keys}</summary><dl>{K.k.map(([k, d]) => <div><dt><kbd>{k}</kbd></dt><dd>{d}</dd></div>)}</dl></details>
+    <p class="lk-skip text-terminal-dim text-xs mt-2">
       <b class="text-terminal-yellow">1</b> inventory · <b class="text-terminal-yellow">2</b> API · <b class="text-terminal-yellow">v</b> sphere · <b class="text-terminal-yellow">3</b> 3D · <b class="text-terminal-yellow">4</b> logs · <b class="text-terminal-yellow">5</b> CloudTrail · <b class="text-terminal-yellow">6</b> SSM · <b class="text-terminal-yellow">7</b> org · <b class="text-terminal-yellow">8</b> identity · <b class="text-terminal-yellow">n</b> network · <b class="text-terminal-yellow">/</b> filter · <b class="text-terminal-yellow">r</b> refresh · <b class="text-terminal-yellow">⌫</b> back · <b class="text-terminal-yellow">esc</b> close · <b class="text-terminal-yellow">right click</b> / <b class="text-terminal-yellow">a</b> actions · <b class="text-terminal-yellow">⌘/ctrl-click</b> multi-select
     </p>
   </section>
@@ -221,10 +264,10 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
   #aws tbody tr.sel { background: color-mix(in srgb, var(--t-cyan) 22%, transparent); }
   #aws tbody td, #aws thead th { padding: 2px 10px; }
   #aws thead th { cursor: pointer; user-select: none; }
-  #aws .s-ok { color: var(--t-green); }
+  :where(html:not(.topic-theme[data-redone])) #aws .s-ok { color: var(--t-green); }
   #aws .s-warn { color: var(--t-yellow); }
   #aws .s-bad { color: var(--t-red); }
-  #aws .s-pending { color: #ff9f1c; }
+  #aws .s-pending { color: var(--aws-pending, #ff9f1c); }
   #aws .s-done, #aws .s-term { color: var(--t-dim); }
   #aws nav button[aria-pressed="true"], #aws .chip[aria-pressed="true"] { background: color-mix(in srgb, var(--t-green) 18%, transparent); }
   #aws .chip { border: 1px solid color-mix(in srgb, var(--t-green) 35%, transparent); border-radius: 4px; padding: 0 6px; color: var(--t-white); }
@@ -232,7 +275,7 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
   #aws .pick:hover { background: color-mix(in srgb, var(--t-green) 10%, transparent); }
   #aws .pick.on { background: color-mix(in srgb, var(--t-cyan) 22%, transparent); }
   #aws .op-write { color: var(--t-yellow); }
-  #aws .op-exec { color: #ff6bd5; }
+  #aws .op-exec { color: var(--aws-exec, #ff6bd5); }
   #aws .rel { cursor: pointer; }
   #aws .rel:hover { background: color-mix(in srgb, var(--t-green) 10%, transparent); }
   #aws [data-l="out"] > div:hover, #aws [data-t="body"] tr:hover { background: color-mix(in srgb, var(--t-green) 6%, transparent); }
@@ -263,6 +306,8 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
   import { SphereGraph, type SphereItem, type Selection } from '../lib/sphereGraph';
   import { sphereFullscreen } from '../lib/sphereFullscreen';
   import { TagPicker } from '../lib/tagPicker';
+  import { LOOK, drawIcons, fold, stateColors } from '../lib/awsLook';
+  import { showService } from '../lib/awsService';
 
   type Lang = 'fr' | 'en' | 'es';
   type Main = 'inventory' | 'api' | 'sphere' | '3d' | 'logs' | 'trail' | 'ssm' | 'org' | 'iam' | 'chain' | 'reach' | 'net' | 'billing';
@@ -339,6 +384,15 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
   const $ = <E extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as E;
   const esc = escapeHtml;
   const fmt = (s: string, v: Record<string, string>) => s.replace(/\{(\w+)\}/g, (_, k) => v[k] ?? '');
+
+  // The control-room look: symbols as icons, session details on request, the time of the last reading with the refresh button
+  if (LOOK) {
+    drawIcons(root);
+    const st = $('aws-status'), more = $('aws-session');
+    st.insertBefore($('aws-progress'), $('aws-every-wrap'));
+    more.addEventListener('click', () => more.setAttribute('aria-expanded', String(st.classList.toggle('open'))));
+    fold($('aws-sphere-help'), lang);
+  }
 
   let bridge: Bridge | null = null;
   let info: BridgeInfo | null = null;
@@ -486,7 +540,7 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
     if (before) lastRun = since(ops, before);
     const ses = estimate(since(ops, opsStart)), run = estimate(lastRun);
     const el = $('aws-calls');
-    el.textContent = `· ${T.calls(calls, ops ? estimate(ops).billed : billed)} · ≈ ${usd(ses.usd, lang)} ${T.cost.session}${ses.variable ? ' +' : ''}`;
+    el.textContent = `${LOOK ? "" : "· "}${T.calls(calls, ops ? estimate(ops).billed : billed)} · ≈ ${usd(ses.usd, lang)} ${T.cost.session}${ses.variable ? ' +' : ''}`;
     const col = lang === 'fr' ? ' :' : ':';
     el.title = `${T.cost.last}${col} ≈ ${usd(run.usd, lang)} (${run.billed})\n${T.cost.session}${col} ≈ ${usd(ses.usd, lang)} (${ses.billed})\n\n${ses.lines.length ? costDetail(ses, lang) : T.cost.none}\n\n${T.cost.click}`;
     $('aws-cost-detail').textContent = el.title;
@@ -523,8 +577,10 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
     info = { ...base, account: a?.account ?? base.account, arn: a?.arn ?? base.arn, profile: a ? a.profile || a.via : base.profile, readonly: !!a?.readonly };
     $('aws-account').textContent = multi() ? `☁ ${T.accounts(okAccts().length)} → ${info.account}` : `☁ ${info.account}`;
     $('aws-arn').textContent = info.arn;
-    $('aws-mode').innerHTML = [info.all && !info.readonly ? '<b class="text-terminal-red" title="--write --delete --ssm">⚡ --all</b>' : '', info.profile && esc(info.readonly ? `via ${info.profile}` : `profile ${info.profile}`), info.readonly ? `<b class="text-terminal-yellow">🔒 ${T.ro}</b>` : info.write ? `<b class="text-terminal-yellow">${T.write}</b>` : T.readOnly, info.delete && !info.readonly ? `<b class="text-terminal-red">${T.del}</b>` : '', info.ssm && !info.readonly ? `<b style="color:#ff6bd5">${T.ssm}</b>` : '', info.endpoint && esc(`${T.endpoint} ${info.endpoint}`)].filter(Boolean).join(' · ');
+    $('aws-mode').innerHTML = [info.all && !info.readonly ? '<b class="text-terminal-red" title="--write --delete --ssm">⚡ --all</b>' : '', info.profile && `<span>${esc(info.readonly ? `via ${info.profile}` : `profile ${info.profile}`)}</span>`, info.readonly ? `<b class="text-terminal-yellow">🔒 ${T.ro}</b>` : info.write ? `<b class="text-terminal-yellow">${flag(T.write)}</b>` : `<span class="aws-ro">${T.readOnly}</span>`, info.delete && !info.readonly ? `<b class="text-terminal-red">${flag(T.del)}</b>` : '', info.ssm && !info.readonly ? `<b class="op-exec">${flag(T.ssm)}</b>` : '', info.endpoint && `<span>${esc(`${T.endpoint} ${info.endpoint}`)}</span>`].filter(Boolean).join(LOOK ? ' ' : ' · ');
   }
+  /** "write (--write)": the option of the bridge is in the tooltip in the control-room look */
+  const flag = (t: string) => (LOOK ? t.replace(/ \(.*\)$/, '') : t);
   function acctChanged() {
     localStorage.setItem(ACCT_KEY, acctSel.value);
     focus(acctSel.value === '*' ? (currentAccount() || base?.default || '') : acctSel.value);
@@ -561,7 +617,7 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
       const parts = await Promise.all((accts.length ? accts : [null]).map((a) => inventory(bridge!, regions(), (d, t) => {
         pr.set(a?.key ?? '', [d, t]);
         const s = [...pr.values()].reduce((x, y) => [x[0] + y[0], x[1] + y[1]], [0, 0]);
-        if (ctl === c) prog.textContent = T.loading(s[0], s[1]) + planTxt;
+        if (ctl === c) { prog.textContent = T.loading(s[0], s[1]) + (LOOK ? '' : planTxt); prog.title = planTxt.slice(3); }
       }, c.signal, { key: a?.key ?? '', id: a?.account ?? '', prefix: multi() })));
       if (c.signal.aborted) return;
       const out: Inventory = parts.length === 1 ? parts[0] : {
@@ -657,7 +713,7 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
 
   // ── Inventory table ──
   interface Col { key: string; label: string; get: (r: Res) => string; html?: (r: Res) => string }
-  const st = (r: Res) => `<span class="s-${r.state}">● ${esc(T.states[r.state])}</span>${r.status ? ` <span class="text-terminal-dim">${esc(r.status)}</span>` : ''}`;
+  const st = (r: Res) => `<span class="s-${r.state}">● <span>${esc(T.states[r.state])}</span></span>${r.status ? ` <span class="text-terminal-dim">${esc(r.status)}</span>` : ''}`;
   const COLS: Col[] = [
     { key: 'account', label: 'ACCOUNT', get: (r) => r.acct ?? '', html: (r) => `<span class="text-terminal-yellow">${esc(r.acct ?? '')}</span>` },
     { key: 'state', label: 'STATE', get: (r) => r.state, html: st },
@@ -669,6 +725,7 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
     { key: 'id', label: 'ID', get: (r) => r.id, html: (r) => `<span class="text-terminal-dim">${esc(r.id.length > 70 ? '…' + r.id.slice(-68) : r.id)}</span>` },
     { key: 'created', label: 'CREATED', get: (r) => r.created.slice(0, 10) },
   ];
+  const HEAD: Record<string, string> = { fr: { account: 'Compte', state: 'État', type: 'Type', name: 'Nom', region: 'Région', info: 'En bref', vpc: 'VPC', id: 'Identifiant', created: 'Créé le' }, en: { account: 'Account', state: 'State', type: 'Type', name: 'Name', region: 'Region', info: 'In short', vpc: 'VPC', id: 'ID', created: 'Created' }, es: { account: 'Cuenta', state: 'Estado', type: 'Tipo', name: 'Nombre', region: 'Región', info: 'En breve', vpc: 'VPC', id: 'Identificador', created: 'Creado el' } }[lang];
   const RANK: Record<State, number> = { bad: 0, pending: 1, warn: 2, ok: 3, done: 4, term: 5 };
   const value = (r: Res, k: string) => (k === 'service' ? r.service : k === 'status' ? r.status : COLS.find((c) => c.key === k)?.get(r) ?? '');
 
@@ -721,10 +778,10 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
     $('aws-kinds').innerHTML = [`<button type="button" class="chip" data-kind="" aria-pressed="${!kind}">${T.all} ${all.length}</button>`,
       ...[...counts].sort((a, b) => a[0].localeCompare(b[0])).map(([k, c]) => `<button type="button" class="chip" data-kind="${esc(k)}" aria-pressed="${kind === k}">${esc(k)} <span class="text-terminal-dim">${c.n}</span>${c.bad ? ` <span class="s-warn">▲${c.bad}</span>` : ''}</button>`)].join('');
     const COLS = cols();
-    $('aws-thead').innerHTML = `<tr>${COLS.map((c) => `<th data-col="${c.key}">${c.label}${sort?.col === c.key ? (sort.dir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('')}</tr>`;
+    $('aws-thead').innerHTML = `<tr>${COLS.map((c) => `<th data-col="${c.key}">${LOOK ? HEAD[c.key] : c.label}${sort?.col === c.key ? (sort.dir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('')}</tr>`;
     const rows = rowsNow();
     $('aws-tbody').innerHTML = rows.length
-      ? rows.map((r) => `<tr data-key="${esc(r.key)}" class="${r.key === selKey || picked.has(r.key) ? 'sel' : ''}">${COLS.map((c) => `<td>${c.html ? c.html(r) : esc(c.get(r))}</td>`).join('')}</tr>`).join('')
+      ? rows.map((r) => `<tr data-key="${esc(r.key)}" class="${r.key === selKey || picked.has(r.key) ? 'sel' : ''}">${COLS.map((c) => `<td data-c="${c.key}">${c.html ? c.html(r) : esc(c.get(r))}</td>`).join('')}</tr>`).join('')
       : `<tr><td colspan="${COLS.length}" class="text-terminal-dim p-3">${inv ? T.empty : T.loading(0, 0)}</td></tr>`;
     $('aws-count').textContent = T.rows(rows.length, all.length);
     if (main === 'sphere') updateSphere();
@@ -769,7 +826,9 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
     selKey = tr.dataset.key!;
     for (const x of document.querySelectorAll('#aws-tbody tr.sel')) x.classList.remove('sel');
     tr.classList.add('sel');
-    showRes(inv?.res.find((r) => r.key === selKey) ?? null);
+    const r = inv?.res.find((x) => x.key === selKey) ?? null;
+    showRes(r);
+    if (LOOK && r) reveal(r); // under the list when there is no room beside it
   });
   filterEl.addEventListener('input', () => {
     renderInventory();
@@ -802,6 +861,11 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
     d.hidden = false;
     $('aws-dback').hidden = !hist.length;
     $('aws-dtitle').textContent = `${multi() && r.acct ? r.acct + ' · ' : ''}${r.kind} · ${r.name} · ${r.region}`;
+    if (LOOK) $('aws-dtitle').innerHTML = `<b>${esc(r.name)}</b> <small>${multi() && r.acct ? esc(r.acct) + ', ' : ''}${esc(r.kind)}, ${esc(r.region)} ${st(r)}</small>`;
+    serviceOff?.();
+    serviceOff = LOOK && r.kind === 'ecs service' && bridge ? showService($('aws-service'), chainView, r, {
+      lang, open: (k) => openKey(k), logs: (groups) => { setMain('logs', false); logsView.open({ groups, region: regionOf(r) }); },
+    }) : null;
     const url = info?.endpoint ? '' : consoleUrl(r);
     const lgs = logGroupsOf(r);
     const m = managed(r);
@@ -834,6 +898,7 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
     }) : null;
   }
   let histOff: (() => void) | null = null;
+  let serviceOff: (() => void) | null = null;
 
   function renderRels(r: Res) {
     const box = $('aws-rels');
@@ -991,7 +1056,8 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
 
   // ── Sphere: one hub per group, resources around it, coloured by state ──
   type SGroup = 'kind' | 'service' | 'region' | 'vpc' | 'state' | 'account';
-  const COLOR: Record<State, string> = { ok: '#22c55e', warn: '#eab308', bad: '#ef4444', pending: '#f97316', done: '#6b7280', term: '#9ca3af' };
+  const TERM_COLOR: Record<State, string> = { ok: '#22c55e', warn: '#eab308', bad: '#ef4444', pending: '#f97316', done: '#6b7280', term: '#9ca3af' };
+  let COLOR = stateColors(TERM_COLOR);
   const canvas = $<HTMLCanvasElement>('aws-canvas');
   const tipEl = $('aws-tip'), sinfo = $('aws-sinfo');
   const groupSel = $<HTMLSelectElement>('aws-groupby');
@@ -1008,7 +1074,7 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
   const SS_KEY = 'aws.sphere.states';
   let sstates = new Set<State>(((): State[] => { try { return JSON.parse(localStorage.getItem(SS_KEY) || '[]'); } catch { return []; } })().filter((x) => x in COLOR));
   const ALL_TXT = { fr: 'tout afficher', en: 'show all', es: 'mostrar todo' }[lang];
-  $('aws-legend').innerHTML = (Object.keys(COLOR) as State[]).map((s) => `<li><button type="button" data-sstate="${s}" class="flex items-center gap-1 rounded px-1 border border-transparent hover:border-terminal-green/40"><span class="inline-block w-2 h-2 rounded-full" style="background:${COLOR[s]}"></span>${esc(T.states[s])} <span data-scount="${s}" class="text-terminal-dim"></span></button></li>`).join('')
+  $('aws-legend').innerHTML = (Object.keys(COLOR) as State[]).map((s) => `<li><button type="button" data-sstate="${s}" class="flex items-center gap-1 rounded px-1 border border-transparent hover:border-terminal-green/40"><span data-dot="${s}" class="inline-block w-2 h-2 rounded-full" style="background:${COLOR[s]}"></span>${esc(T.states[s])} <span data-scount="${s}" class="text-terminal-dim"></span></button></li>`).join('')
     + `<li><button type="button" data-sstate="" class="border border-terminal-green/50 text-terminal-green hover:bg-terminal-green/10 rounded px-2 text-xs" hidden>${ALL_TXT}</button></li>`;
   const paintSStates = (counts?: Record<string, number>) => {
     for (const b of $('aws-legend').querySelectorAll<HTMLElement>('button[data-sstate]')) {
@@ -1017,8 +1083,8 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
       const on = sstates.has(s);
       b.setAttribute('aria-pressed', String(on));
       b.style.opacity = sstates.size && !on ? '0.45' : '';
-      b.style.borderColor = on ? 'rgba(0,255,65,.7)' : '';
-      b.style.background = on ? 'rgba(0,255,65,.12)' : '';
+      b.style.borderColor = on && !LOOK ? 'rgba(0,255,65,.7)' : '';
+      b.style.background = on && !LOOK ? 'rgba(0,255,65,.12)' : '';
       const c = b.querySelector('[data-scount]');
       if (c && counts) c.textContent = counts[s] ? String(counts[s]) : '';
     }
@@ -1045,7 +1111,7 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
     const items: SphereItem[] = list.map((r) => ({
       id: r.key, label: r.name, group: sgOf(r), color: COLOR[r.state],
       size: n < 80 ? 5 : n < 300 ? 3.6 : 2.6,
-      ring: r.state === 'bad' ? '#ef4444' : r.state === 'warn' ? '#eab308' : undefined,
+      ring: r.state === 'bad' || r.state === 'warn' ? COLOR[r.state] : undefined,
       alpha: r.state === 'done' || r.state === 'term' ? 0.55 : 1,
       data: r,
     }));
@@ -1072,6 +1138,15 @@ const code = 'bg-black/40 border border-terminal-green/20 rounded px-2 py-1 text
       return `<li><button type="button" data-group="${esc(g.name)}" class="w-full flex gap-2 text-left px-1 rounded hover:bg-terminal-green/10 text-terminal-white"><span class="flex-1 truncate">${esc(g.name)}</span>${bad ? `<span class="s-warn">▲${bad}</span>` : ''}<span class="text-terminal-dim">${g.count}</span></button></li>`;
     }).join('');
   }
+  // light and dark switched: what is drawn follows
+  if (LOOK) new MutationObserver(() => {
+    COLOR = stateColors(TERM_COLOR);
+    for (const d of $('aws-legend').querySelectorAll<HTMLElement>('[data-dot]')) d.style.background = COLOR[d.dataset.dot as State];
+    sphere?.retheme();
+    updateSphere();
+    const r = inv?.res.find((x) => x.key === curKey);
+    if (r && !$('aws-detail').hidden) renderRels(r);
+  }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   $('aws-sgroups').addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest('button[data-group]') as HTMLElement | null;
     if (b) sphere?.focusGroup(b.dataset.group!);

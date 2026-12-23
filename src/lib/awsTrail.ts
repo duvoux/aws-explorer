@@ -2,11 +2,14 @@
 // time range, "changes only" / "errors only", newest first, auto-refresh. A click on a user, an event name or a
 // resource pivots the filter on it; resources known to the inventory open in it.
 
+import { LOOK } from './awsLook';
 import { call, escapeHtml as esc } from './aws';
 import { DELETE } from './awsHistory';
 import type { Ctx } from './awsWrite';
 
 const ATTRS = ['', 'EventName', 'Username', 'ResourceName', 'ResourceType', 'EventSource', 'AccessKeyId', 'EventId', 'ReadOnly'];
+/** column titles: capitals in the terminal look only */
+const head = (s: string) => (LOOK ? s[0] + s.slice(1).toLowerCase() : s);
 const L = {
   fr: {
     attr: 'filtre', none: '(aucun)', value: 'valeur', range: 'période', writes: 'modifications seulement', dels: 'suppressions seulement', errors: 'erreurs seulement', max: 'max', every: 'actualisation', off: 'manuelle',
@@ -65,7 +68,7 @@ export class TrailView {
         <p class="text-terminal-dim mb-2">${T.help}</p>
         <div class="border border-terminal-green/30 rounded overflow-auto" style="height: 50vh">
           <table class="w-full text-left whitespace-nowrap"><thead class="sticky top-0 bg-terminal-bg text-terminal-yellow"><tr>
-            <th>${T.time}</th><th>${T.event}</th><th>${T.user}</th><th>${T.source}</th><th>${T.res}</th><th>${T.ip}</th><th>${T.err}</th></tr></thead>
+            <th>${head(T.time)}</th><th>${head(T.event)}</th><th>${head(T.user)}</th><th>${head(T.source)}</th><th>${head(T.res)}</th><th>${T.ip}</th><th>${head(T.err)}</th></tr></thead>
           <tbody data-t="body"></tbody></table>
         </div>
         <pre data-t="detail" class="mt-2 p-2 bg-black/40 rounded overflow-auto whitespace-pre-wrap break-all text-terminal-white" style="max-height: 40vh" hidden></pre>

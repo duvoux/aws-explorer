@@ -5,6 +5,7 @@
 
 import { call, escapeHtml as esc, post, stream } from './aws';
 import { canRun, confirmCall, type Ctx } from './awsWrite';
+import { LOOK } from './awsLook';
 
 const L = {
   fr: {
@@ -171,7 +172,7 @@ export class SsmView {
     const css = getComputedStyle(document.documentElement);
     const v = (n: string) => css.getPropertyValue(n).trim();
     el.innerHTML = '';
-    const term = new Terminal({ cursorBlink: true, fontSize: 13, fontFamily: '"JetBrains Mono", "Fira Code", monospace', theme: { background: '#000', foreground: v('--t-white'), cursor: v('--t-green') } });
+    const term = new Terminal({ cursorBlink: true, fontSize: 13, fontFamily: LOOK ? '"Geist Mono", ui-monospace, monospace' : '"JetBrains Mono", "Fira Code", monospace', theme: LOOK ? { background: '#0f1211', foreground: '#f1f4f2', cursor: '#c8f560', cursorAccent: '#0f1211' } : { background: '#000', foreground: v('--t-white'), cursor: v('--t-green') } });
     const fit = new FitAddon();
     term.loadAddon(fit);
     term.open(el);
